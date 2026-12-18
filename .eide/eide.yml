@@ -29,12 +29,12 @@ targets:
         - Drivers/STM32H7xx_HAL_Driver/Inc/Legacy
         - Drivers/CMSIS/Device/ST/STM32H7xx/Include
         - Drivers/CMSIS/Include
-        - src/app
-        - src/device
-        - src/domain
-        - src/infra
+        - src/product/app
+        - src/components/device
+        - src/product/domain
+        - src/components/infra
         - src/platform
-        - src/service
+        - src/product
         - src/product/service
       libList: []
     excludeList: []
@@ -114,12 +114,12 @@ targets:
         - Drivers/STM32H7xx_HAL_Driver/Inc/Legacy
         - Drivers/CMSIS/Device/ST/STM32H7xx/Include
         - Drivers/CMSIS/Include
-        - src/app
-        - src/device
-        - src/domain
-        - src/infra
+        - src/product/app
+        - src/components/device
+        - src/product/domain
+        - src/components/infra
         - src/platform
-        - src/service
+        - src/product
         - src/product/service
       libList: []
     excludeList: []

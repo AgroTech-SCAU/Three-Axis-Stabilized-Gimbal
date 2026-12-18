@@ -7,7 +7,7 @@
 | `imu.h/.c` | 绑定设备实例并转发通用接口 |
 | `bmi088.h/.c` | BMI088 SPI、DRDY、DMA、原始队列与采集快照 |
 | `imu_attitude.h/.c` | 不访问硬件的六轴姿态算法 |
-| `src/service/attitude.h/.c` | 独占原始队列消费、静止统计和姿态算法实例 |
+| `src/product/service/attitude.h/.c` | 独占原始队列消费、静止统计和姿态算法实例 |
 
 `assemble_imu()` 绑定异步 `bmi088_instance`，关闭驱动内部融合 `IMU_ATTITUDE_NONE`，保留原采样率、DRDY/DMA、队列与缓存维护
 

@@ -111,14 +111,13 @@ YAW 按 3 ms 节拍独立生成位置目标，先处理反馈和握手，再计�
 
 | 目录 | 职责 |
 |---|---|
-| `src/app` | 应用入口、PA15、状态灯 |
-| `src/service` | 模式切换、姿态服务、日志 |
-| `src/product/service` | 三轴执行服务、总线与电机握手顺序、运行期目标路由、时序事件记录 |
-| `src/service/assemble` | 板级配置、实例绑定、共享总线恢复及各电机后端适配 |
-| `src/domain` | 运动学与姿态位置外环 |
-| `src/device` | BMI088、RGB、电机协议 |
+| `src/product/app` | 应用入口、PA15、状态灯 |
+| `src/product/service` | 模式切换、姿态服务、三轴执行、总线和电机握手、时序记录 |
+| `src/product/assemble` | 板级配置、实例绑定、共享总线恢复及各电机后端适配 |
+| `src/product/domain` | 运动学与姿态位置外环 |
+| `src/components/device` | BMI088、RGB、电机协议 |
 | `src/platform` | STM32 HAL 适配 |
-| `src/infra` | 时间与日志基础接口 |
+| `src/components/infra` | 时间与日志基础接口 |
 
 保留现有 Interface、配置/PortOps、Doxygen 和 snippets 分区
 
