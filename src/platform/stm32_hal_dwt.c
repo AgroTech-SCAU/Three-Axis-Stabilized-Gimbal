@@ -49,6 +49,10 @@ uint32_t dwt_get_us(void) {
     return result;
 }
 
+uint32_t dwt_cycles_to_us_ceil(uint32_t cycles) {
+    return cycles == 0u || s_cycles_per_us == 0u ? 0u : 1u + (cycles - 1u) / s_cycles_per_us;
+}
+
 // ! ========================= 私 有 函 数 实 现 ========================= ! //
 
 

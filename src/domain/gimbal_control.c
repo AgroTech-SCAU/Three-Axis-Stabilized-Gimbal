@@ -6,70 +6,21 @@
 
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
+static GimbalControlStatus gimbal_validate(const GimbalControlConfig* config, const GimbalMeasurement* measurement,
+                                          const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us, GimbalKinematics* model);
 static float gimbal_clamp(float value, float lower, float upper);
 static float gimbal_wrap(float angle);
 static bool gimbal_config_valid(const GimbalControlConfig* config);
 static void gimbal_encoder_limits(const GimbalAxisConfig* config, float* lower, float* upper);
 static float gimbal_error_correction(const GimbalAxisConfig* config, float error, float rate);
+static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalControlConfig* config, uint32_t elapsed_us);
 
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
 
 GimbalControlStatus gimbal_control_check(const GimbalControlConfig* config,
                                          const GimbalMeasurement* measurement, const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us) {
-    if(!gimbal_config_valid(config) || measurement == NULL || motor == NULL) {
-        return GIMBAL_CONTROL_INVALID_PARAM;
-    }
-    if(!config->coordinates_confirmed) {
-        return GIMBAL_CONTROL_UNCONFIRMED;
-    }
-    /* 新鲜反馈越限立即退出，其他输入失效不延后限位保护 */
-    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
-        const GimbalAxisConfig* axis = &config->axis[i];
-        if(motor[i].ready && motor[i].age_ms <= axis->feedback_max_age_ms && isfinite(motor[i].position)) {
-            float joint = axis->direction * axis->ratio * (motor[i].position - axis->zero);
-            if(!isfinite(joint) || joint < axis->min_angle || joint > axis->max_angle ||
-               fabsf(motor[i].position) > axis->protocol_limit) {
-                return GIMBAL_CONTROL_LIMIT;
-            }
-        }
-    }
-    if(!measurement->valid || !isfinite(measurement->roll) || !isfinite(measurement->pitch) ||
-       !isfinite(measurement->yaw) || (uint32_t)(now_us - measurement->timestamp_us) > config->imu_max_age_us ||
-       (uint32_t)(now_us - measurement->acc_timestamp_us) > config->imu_max_age_us) {
-        return GIMBAL_CONTROL_IMU_INVALID;
-    }
-    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
-        if(!isfinite(measurement->gyro[i])) {
-            return GIMBAL_CONTROL_IMU_INVALID;
-        }
-    }
-    if(fabsf(cosf(measurement->pitch)) < config->min_cos_pitch) {
-        return GIMBAL_CONTROL_SINGULAR;
-    }
-    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
-        const GimbalAxisConfig* axis = &config->axis[i];
-        if(!motor[i].ready || motor[i].age_ms > axis->feedback_max_age_ms || !isfinite(motor[i].position)) {
-            return GIMBAL_CONTROL_MOTOR_INVALID;
-        }
-    }
     GimbalKinematics model;
-    if(!gimbal_control_kinematics(config, measurement, motor, now_us, &model)) {
-        return GIMBAL_CONTROL_SINGULAR;
-    }
-    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
-        if((i == GIMBAL_AXIS_YAW || !config->coupled_tilt) &&
-           (!isfinite(model.angle_jacobian[i][i]) || fabsf(model.angle_jacobian[i][i]) < config->min_axis_response)) {
-            return GIMBAL_CONTROL_SINGULAR;
-        }
-    }
-    if(config->coupled_tilt) {
-        float determinant = model.angle_jacobian[1][1] * model.angle_jacobian[2][2] -
-                            model.angle_jacobian[1][2] * model.angle_jacobian[2][1];
-        if(!isfinite(determinant) || fabsf(determinant) < config->min_jacobian_det) {
-            return GIMBAL_CONTROL_SINGULAR;
-        }
-    }
-    return GIMBAL_CONTROL_OK;
+    return gimbal_validate(config, measurement, motor, now_us, &model);
 }
 
 GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalControlConfig* config,
@@ -87,8 +38,12 @@ GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalContr
         state->axis[i].target = target[i];
         state->axis[i].command = motor[i].position;
         state->axis[i].filtered_goal = motor[i].position;
+        state->axis[i].last_tick_us = now_us;
+        state->axis[i].tick_sequence = measurement->sequence;
         state->axis[i].last_us = now_us;
         state->axis[i].sequence = measurement->sequence;
+        state->axis[i].last_command_us = now_us;
+        state->axis[i].feedback_sequence = motor[i].sequence;
     }
     state->running = true;
     return GIMBAL_CONTROL_OK;
@@ -101,12 +56,26 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         return GIMBAL_CONTROL_INVALID_PARAM;
     }
     memset(command, 0, sizeof(*command) * GIMBAL_AXIS_COUNT);
-    GimbalControlStatus status = gimbal_control_check(config, measurement, motor, now_us);
+    GimbalKinematics model;
+    GimbalControlStatus status = gimbal_validate(config, measurement, motor, now_us, &model);
     if(status != GIMBAL_CONTROL_OK) {
         state->running = false;
         return status;
     }
-    gimbal_control_kinematics(config, measurement, motor, now_us, &state->kinematics);
+    state->kinematics = model;
+    if(model.velocity_aligned && config->yaw_ff_gain > 0.0f) {
+        /* 对齐时立即采纳，窄于 YAW 周期的观测窗口也可用于下一次控制 */
+        state->yaw_observed_rate = model.angle_rate[GIMBAL_AXIS_YAW];
+        for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+            state->yaw_observed_rate -= model.angle_jacobian[GIMBAL_AXIS_YAW][i] * motor[i].velocity;
+        }
+        state->yaw_observation_us = measurement->timestamp_us;
+        state->yaw_observation_valid = true;
+    }
+    else if(!model.velocities_valid || config->yaw_ff_gain == 0.0f ||
+            now_us - state->yaw_observation_us > config->yaw_ff_hold_us) {
+        state->yaw_observation_valid = false;
+    }
     const float angle[GIMBAL_AXIS_COUNT] = { measurement->yaw, measurement->roll, measurement->pitch };
     float correction[GIMBAL_AXIS_COUNT];
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
@@ -135,32 +104,24 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
         GimbalAxisState* axis = &state->axis[i];
         const GimbalAxisConfig* tuning = &config->axis[i];
-        uint32_t elapsed = now_us - axis->last_us;
-        if(elapsed > config->stall_timeout_us) {
+        uint32_t tick_elapsed = now_us - axis->last_tick_us;
+        if(tick_elapsed > config->stall_timeout_us) {
             state->running = false;
             return GIMBAL_CONTROL_STALLED;
         }
-        if(elapsed < tuning->period_us || axis->sequence == measurement->sequence) {
-            continue;
+        if(tick_elapsed >= tuning->period_us && axis->tick_sequence != measurement->sequence) {
+            axis->last_tick_us = now_us;
+            axis->tick_sequence = measurement->sequence;
         }
+        uint32_t elapsed = now_us - axis->last_us;
+        if(elapsed < tuning->period_us || axis->sequence == measurement->sequence ||
+           (i != GIMBAL_AXIS_YAW && motor[i].sequence == axis->feedback_sequence)) {
+            continue; /* 已到期而反馈未到时，保留本次提交机会 */
+        }
+        axis->last_us = now_us;
+        axis->sequence = measurement->sequence;
         if(i == GIMBAL_AXIS_YAW) {
-            state->yaw_ff_position = 0.0f;
-            if(state->kinematics.velocity_aligned && config->yaw_ff_gain > 0.0f) {
-                float base_rate = axis->rate;
-                for(unsigned j = 0; j < GIMBAL_AXIS_COUNT; ++j) {
-                    base_rate -= jacobian[0][j] * motor[j].velocity;
-                }
-                float dt = elapsed * 1.0e-6f;
-                float alpha = dt / (config->yaw_ff_filter_s + dt);
-                state->yaw_base_rate += alpha * (base_rate - state->yaw_base_rate);
-                if(fabsf(state->yaw_base_rate) >= config->yaw_ff_deadband) {
-                    state->yaw_ff_position = -config->yaw_ff_gain * config->yaw_ff_lead_s *
-                                             state->yaw_base_rate / jacobian[0][0];
-                }
-            }
-            else {
-                state->yaw_base_rate = 0.0f;
-            }
+            gimbal_update_yaw_feedforward(state, config, elapsed);
             correction[i] += state->yaw_ff_position;
         }
         if(!isfinite(correction[i])) {
@@ -172,6 +133,7 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         gimbal_encoder_limits(tuning, &lower, &upper);
         float delta = gimbal_clamp(correction[i], -tuning->max_correction, tuning->max_correction);
         float goal = gimbal_clamp(motor[i].position + delta, lower, upper);
+        elapsed = now_us - axis->last_command_us;
         float dt = (elapsed > tuning->max_step_us ? tuning->max_step_us : elapsed) * 1.0e-6f;
         float alpha = dt / (tuning->goal_filter_s + dt);
         axis->filtered_goal += alpha * (goal - axis->filtered_goal);
@@ -180,8 +142,8 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         axis->command = gimbal_clamp(axis->command,
                                      fmaxf(lower, motor[i].position - tuning->max_correction),
                                      fminf(upper, motor[i].position + tuning->max_correction));
-        axis->last_us = now_us;
-        axis->sequence = measurement->sequence;
+        axis->last_command_us = now_us;
+        axis->feedback_sequence = motor[i].sequence;
         command[i] = (GimbalMotorCommand){
             .position = axis->command,
             .speed = tuning->command_speed,
@@ -195,6 +157,11 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
 void gimbal_control_stop(GimbalControl* state) {
     if(state != NULL) {
         state->running = false;
+        state->yaw_observation_valid = false;
+        state->yaw_observed_rate = 0.0f;
+        state->yaw_observation_us = 0u;
+        state->yaw_base_rate = 0.0f;
+        state->yaw_ff_position = 0.0f;
     }
 }
 
@@ -225,6 +192,7 @@ bool gimbal_control_kinematics(const GimbalControlConfig* config, const GimbalMe
     float cr = cosf(measurement->roll);
     float cp = cosf(measurement->pitch);
     float tp = tanf(measurement->pitch);
+    result->velocities_valid = true;
     result->velocity_aligned = true;
     uint32_t imu_age = now_us - measurement->timestamp_us;
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
@@ -238,13 +206,16 @@ bool gimbal_control_kinematics(const GimbalControlConfig* config, const GimbalMe
         result->angle_jacobian[0][i] = (sr * y + cr * z) / cp;
         result->angle_jacobian[1][i] = x + tp * (sr * y + cr * z);
         result->angle_jacobian[2][i] = cr * y - sr * z;
-        uint64_t motor_age = (uint64_t)motor[i].age_ms * 1000u;
-        uint64_t skew = motor_age > imu_age ? motor_age - imu_age : imu_age - motor_age;
+        /* 快照先读取，now_us 后读取，两份样本的无符号年龄可跨时钟回绕 */
+        uint32_t motor_age = now_us - motor[i].rx_timestamp_us;
+        uint32_t skew = motor_age > imu_age ? motor_age - imu_age : imu_age - motor_age;
         if(!motor[i].ready || !motor[i].velocity_valid || !isfinite(motor[i].velocity) ||
-           motor[i].age_ms > config->axis[i].feedback_max_age_ms || skew > config->fusion_max_skew_us) {
-            result->velocity_aligned = false;
+           motor[i].age_ms > config->axis[i].feedback_max_age_ms) {
+            result->velocities_valid = false;
         }
+        if(skew > config->fusion_max_skew_us) result->velocity_aligned = false;
     }
+    result->velocity_aligned = result->velocity_aligned && result->velocities_valid;
     result->angle_rate[0] = (sr * measurement->gyro[1] + cr * measurement->gyro[2]) / cp;
     result->angle_rate[1] = measurement->gyro[0] + tp * (sr * measurement->gyro[1] + cr * measurement->gyro[2]);
     result->angle_rate[2] = cr * measurement->gyro[1] - sr * measurement->gyro[2];
@@ -283,6 +254,77 @@ const char* gimbal_control_status_str(GimbalControlStatus status) {
 }
 
 // ! ========================= 私 有 函 数 实 现 ========================= ! //
+
+static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalControlConfig* config, uint32_t elapsed_us) {
+    /* 交错回包间保持最近一次对齐观测，过期或速度失效后按原时间常数退出 */
+    float base_rate = state->yaw_observation_valid ? state->yaw_observed_rate : 0.0f;
+    float dt = elapsed_us * 1.0e-6f;
+    float alpha = dt / (config->yaw_ff_filter_s + dt);
+    state->yaw_base_rate += alpha * (base_rate - state->yaw_base_rate);
+    float ff_goal = 0.0f;
+    if(state->yaw_observation_valid && fabsf(state->yaw_base_rate) >= config->yaw_ff_deadband) {
+        float yaw_response = state->kinematics.angle_jacobian[GIMBAL_AXIS_YAW][GIMBAL_AXIS_YAW];
+        ff_goal = -config->yaw_ff_gain * config->yaw_ff_lead_s * base_rate / yaw_response;
+    }
+    state->yaw_ff_position += alpha * (ff_goal - state->yaw_ff_position);
+}
+
+static GimbalControlStatus gimbal_validate(const GimbalControlConfig* config, const GimbalMeasurement* measurement,
+                                          const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us, GimbalKinematics* model) {
+    if(!gimbal_config_valid(config) || measurement == NULL || motor == NULL) {
+        return GIMBAL_CONTROL_INVALID_PARAM;
+    }
+    if(!config->coordinates_confirmed) {
+        return GIMBAL_CONTROL_UNCONFIRMED;
+    }
+    /* 新鲜反馈越限立即退出，其他输入失效不延后限位保护 */
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        const GimbalAxisConfig* axis = &config->axis[i];
+        if(motor[i].ready && motor[i].age_ms <= axis->feedback_max_age_ms && isfinite(motor[i].position)) {
+            float joint = axis->direction * axis->ratio * (motor[i].position - axis->zero);
+            if(!isfinite(joint) || joint < axis->min_angle || joint > axis->max_angle ||
+               fabsf(motor[i].position) > axis->protocol_limit) {
+                return GIMBAL_CONTROL_LIMIT;
+            }
+        }
+    }
+    if(!measurement->valid || !isfinite(measurement->roll) || !isfinite(measurement->pitch) ||
+       !isfinite(measurement->yaw) || (uint32_t)(now_us - measurement->timestamp_us) > config->imu_max_age_us ||
+       (uint32_t)(now_us - measurement->acc_timestamp_us) > config->imu_max_age_us) {
+        return GIMBAL_CONTROL_IMU_INVALID;
+    }
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        if(!isfinite(measurement->gyro[i])) {
+            return GIMBAL_CONTROL_IMU_INVALID;
+        }
+    }
+    if(fabsf(cosf(measurement->pitch)) < config->min_cos_pitch) {
+        return GIMBAL_CONTROL_SINGULAR;
+    }
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        const GimbalAxisConfig* axis = &config->axis[i];
+        if(!motor[i].ready || motor[i].age_ms > axis->feedback_max_age_ms || !isfinite(motor[i].position)) {
+            return GIMBAL_CONTROL_MOTOR_INVALID;
+        }
+    }
+    if(!gimbal_control_kinematics(config, measurement, motor, now_us, model)) {
+        return GIMBAL_CONTROL_SINGULAR;
+    }
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        if((i == GIMBAL_AXIS_YAW || !config->coupled_tilt) &&
+           (!isfinite(model->angle_jacobian[i][i]) || fabsf(model->angle_jacobian[i][i]) < config->min_axis_response)) {
+            return GIMBAL_CONTROL_SINGULAR;
+        }
+    }
+    if(config->coupled_tilt) {
+        float determinant = model->angle_jacobian[1][1] * model->angle_jacobian[2][2] -
+                            model->angle_jacobian[1][2] * model->angle_jacobian[2][1];
+        if(!isfinite(determinant) || fabsf(determinant) < config->min_jacobian_det) {
+            return GIMBAL_CONTROL_SINGULAR;
+        }
+    }
+    return GIMBAL_CONTROL_OK;
+}
 
 static float gimbal_clamp(float value, float lower, float upper) {
     return fminf(fmaxf(value, lower), upper);

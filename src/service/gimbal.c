@@ -1,4 +1,5 @@
 #include "gimbal.h"
+#include "gimbal_trace.h"
 
 #include "delay.h"
 #include "log.h"
@@ -53,6 +54,15 @@ static char log_frame[GIMBAL_LOG_FRAME_CAPACITY];
 static size_t log_frame_length;
 static bool log_frame_valid;
 static uint32_t log_frame_sequence;
+static uint32_t max_imu_us;
+static uint32_t max_bus_us;
+static uint32_t max_control_us;
+static uint32_t max_console_us;
+static uint32_t max_loop_gap_us;
+static uint32_t last_loop_us;
+static uint32_t yaw_tx_queued;
+static uint32_t yaw_tx_busy;
+static bool loop_clock_started;
 
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
@@ -90,6 +100,8 @@ static bool gimbal_rearm_rejected(uint32_t now_us);
 static void gimbal_write_telemetry(uint32_t now_us);
 static void gimbal_write_status(void);
 static void gimbal_write_raw(uint32_t now_us);
+static void gimbal_write_timing(void);
+static void gimbal_record_peak(uint32_t* peak, uint32_t elapsed);
 static void gimbal_format_motor(char* text, size_t capacity, unsigned axis);
 static const char* gimbal_pending_axes(uint8_t mask);
 static void gimbal_frame_begin(const char* kind);
@@ -116,6 +128,7 @@ const struct GimbalInterface gimbal_interface = {
 
 GimbalStatus gimbal_init(const GimbalConfig* config) {
     if(config == NULL || config->ops == NULL || config->ops->process_motor_bus == NULL ||
+       config->ops->submit_due_targets == NULL ||
        config->ops->read_motor == NULL || config->ops->set_motor_target == NULL ||
        config->ops->clear_motor_target == NULL || config->ops->set_motor_released == NULL ||
        config->ops->is_motor_released == NULL || config->ops->read_console_byte == NULL ||
@@ -153,6 +166,10 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
     console_line_discard = false;
     console_cr_pending = false;
     log_frame_sequence = 0u;
+    gimbal_trace_reset();
+    max_imu_us = max_bus_us = max_control_us = max_console_us = max_loop_gap_us = 0u;
+    yaw_tx_queued = yaw_tx_busy = 0u;
+    loop_clock_started = false;
     last_log_ms = last_status_ms = delay_now_ms();
     last_hold_ms = last_status_ms - gimbal_config.hold_period_ms;
     last_run_good_ms = raw_started_ms = imu_bad_since_ms = mode_started_ms = last_status_ms;
@@ -160,7 +177,7 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
     gimbal_state.fault_axis = GIMBAL_AXIS_COUNT;
     gimbal_state.blocker = GIMBAL_CONTROL_IMU_INVALID;
     log_info("GIMBAL starting; keep still");
-    log_info("CONSOLE status | log on/off | raw on/off | help");
+    log_info("CONSOLE status | timing | trace on/dump | log on/off | raw on/off | help");
     log_info("COORDINATES %s", config->control.coordinates_confirmed ? "CONFIRMED" : "PENDING");
     return GIMBAL_STATUS_OK;
 }
@@ -173,7 +190,14 @@ void gimbal_process(void) {
     }
 
     /* 手动拖动与重新接管期间冻结零偏学习 */
-    gimbal_read_feedback();
+    if(loop_clock_started) {
+        gimbal_record_peak(&max_loop_gap_us, begin_us - last_loop_us);
+    }
+    last_loop_us = begin_us;
+    loop_clock_started = true;
+    if(!gimbal_state.running && !gimbal_state.manual && !gimbal_state.rearming) {
+        gimbal_read_feedback();
+    }
     bool was_calibrated = gimbal_state.attitude_snapshot.calibrated;
     bool learning = !gimbal_state.running && !gimbal_state.manual && !gimbal_state.rearming &&
                     (!was_calibrated || (!gimbal_state.fault && gimbal_feedback_stationary()));
@@ -182,10 +206,13 @@ void gimbal_process(void) {
     (void)attitude.get_snapshot(&gimbal_state.attitude_snapshot);
     gimbal_update_measurement();
 
-    /* 保持旧入口的顺序：IMU -> CAN恢复 -> HT -> HT就绪门控DM -> 控制 */
+    uint32_t after_imu_us = delay_now_us();
+    gimbal_record_peak(&max_imu_us, after_imu_us - begin_us);
+    /* 先推进恢复、查询和握手，周期 MIT 帧在本轮控制发布之后提交 */
     gimbal_config.ops->process_motor_bus();
     gimbal_read_feedback();
     uint32_t now_us = delay_now_us();
+    gimbal_record_peak(&max_bus_us, now_us - after_imu_us);
     gimbal_state.now_ms = delay_now_ms();
     if((uint32_t)(now_us - measurement.timestamp_us) > gimbal_config.control.imu_max_age_us ||
        (uint32_t)(now_us - measurement.acc_timestamp_us) > gimbal_config.control.imu_max_age_us) {
@@ -193,10 +220,11 @@ void gimbal_process(void) {
         gimbal_state.attitude_snapshot.valid = false;
     }
     gimbal_update_imu_health(imu_status, now_us);
-    gimbal_state.blocker = gimbal_control_check(&gimbal_config.control, &measurement, gimbal_state.motor, now_us);
-
     if(gimbal_state.running) {
         gimbal_process_control(now_us);
+    }
+    else {
+        gimbal_state.blocker = gimbal_control_check(&gimbal_config.control, &measurement, gimbal_state.motor, now_us);
     }
     if(gimbal_state.rearming) {
         gimbal_process_rearm(now_us);
@@ -222,12 +250,26 @@ void gimbal_process(void) {
     if(gimbal_state.ready && !gimbal_state.running) {
         gimbal_enter_run();
     }
+    float tx_position = 0.0f;
+    GimbalTxResult tx = gimbal_config.ops->submit_due_targets(&tx_position);
+    uint32_t after_control_us = delay_now_us();
+    gimbal_record_peak(&max_control_us, after_control_us - now_us);
+    if(tx != GIMBAL_TX_IDLE) {
+        if(tx == GIMBAL_TX_QUEUED) {
+            ++yaw_tx_queued;
+        }
+        else {
+            ++yaw_tx_busy;
+        }
+        gimbal_trace_record(now_us, after_control_us, &measurement, gimbal_state.motor, &gimbal_state.control,
+                            GIMBAL_AXIS_YAW, tx == GIMBAL_TX_QUEUED ? TRACE_MIT_QUEUED : TRACE_MIT_BUSY, tx_position);
+    }
     gimbal_process_console();
     gimbal_write_telemetry(now_us);
-    uint32_t elapsed = delay_now_us() - begin_us;
-    if(elapsed > gimbal_state.max_loop_us) {
-        gimbal_state.max_loop_us = elapsed;
-    }
+    gimbal_trace_drain(after_control_us, gimbal_config.ops->write_console);
+    uint32_t end_us = delay_now_us();
+    gimbal_record_peak(&max_console_us, end_us - after_control_us);
+    gimbal_record_peak(&gimbal_state.max_loop_us, end_us - begin_us);
 }
 
 bool gimbal_acknowledge_fault(void) {
@@ -787,7 +829,11 @@ static void gimbal_process_hold(void) {
 }
 
 static void gimbal_process_control(uint32_t now_us) {
-    GimbalControlStatus status = gimbal_state.blocker;
+    GimbalControl candidate = gimbal_state.control;
+    GimbalMotorCommand command[GIMBAL_AXIS_COUNT];
+    GimbalControlStatus status = gimbal_control_update(&candidate, &gimbal_config.control, &measurement,
+                                                       gimbal_state.motor, now_us, command);
+    gimbal_state.blocker = status;
     if(status == GIMBAL_CONTROL_IMU_INVALID || status == GIMBAL_CONTROL_MOTOR_INVALID) {
         (void)gimbal_wait_for_run(GIMBAL_FAULT_CONTROL, GIMBAL_AXIS_COUNT, status);
         return; /* 等待新数据时不调用控制器，不使用过期输入生成目标 */
@@ -801,33 +847,32 @@ static void gimbal_process_control(uint32_t now_us) {
         gimbal_safety_stop(run_wait_reason, run_wait_axis, run_wait_status);
         return;
     }
-    /* 截止时刻的新鲜输入可尝试一次完整恢复；迟到不再提交，坏输入仍在 >= 上限时停 */
-    GimbalControl previous = gimbal_state.control;
-    GimbalMotorCommand command[GIMBAL_AXIS_COUNT];
-    status = gimbal_control_update(&gimbal_state.control, &gimbal_config.control,
-                                   &measurement, gimbal_state.motor, now_us, command);
-    if(status != GIMBAL_CONTROL_OK) {
-        gimbal_safety_stop(GIMBAL_FAULT_CONTROL, GIMBAL_AXIS_COUNT, status);
-        return;
-    }
+    /* 候选状态只在本拍提交结束后采用，输入暂缺时保留原来的目标与运行状态 */
     const GimbalAxis order[] = { GIMBAL_AXIS_YAW, GIMBAL_AXIS_PITCH, GIMBAL_AXIS_ROLL };
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
         GimbalAxis axis = order[i];
         if(!command[axis].updated) {
             continue;
         }
-        if(gimbal_config.ops->set_motor_target(axis, command[axis].position, command[axis].speed,
-                                               command[axis].timeout_ms)) {
+        bool accepted = gimbal_config.ops->set_motor_target(axis, command[axis].position, command[axis].speed,
+                                                            command[axis].timeout_ms);
+        gimbal_trace_record(now_us, delay_now_us(), &measurement, gimbal_state.motor, &candidate, axis,
+                            accepted ? TRACE_TARGET_ACCEPTED : TRACE_TARGET_REJECTED, command[axis].position);
+        if(accepted) {
             run_pending_mask &= (uint8_t)~(1u << axis);
         }
         else {
             run_pending_mask |= (uint8_t)(1u << axis);
             ++gimbal_state.command_retry_count[axis];
             /* 未接受的目标不计为已执行，但保留本次 last_us/sequence 以限制重试频率 */
-            gimbal_state.control.axis[axis].command = previous.axis[axis].command;
-            gimbal_state.control.axis[axis].filtered_goal = previous.axis[axis].filtered_goal;
+            const GimbalAxisState* previous = &gimbal_state.control.axis[axis];
+            candidate.axis[axis].command = previous->command;
+            candidate.axis[axis].filtered_goal = previous->filtered_goal;
+            candidate.axis[axis].feedback_sequence = previous->feedback_sequence;
+            candidate.axis[axis].last_command_us = previous->last_command_us;
         }
     }
+    gimbal_state.control = candidate;
     gimbal_state.now_ms = delay_now_ms();
     if(run_pending_mask != 0u) {
         GimbalAxis axis = GIMBAL_AXIS_YAW;
@@ -907,13 +952,47 @@ static void gimbal_handle_console_line(void) {
             log_info("LOG summary=1Hz");
         }
     }
+    else if(strcmp(console_line, "timing") == 0) {
+        gimbal_write_timing();
+    }
+    else if(strcmp(console_line, "trace on") == 0) {
+        gimbal_trace_start();
+        log_info("TRACE recording");
+    }
+    else if(strcmp(console_line, "trace dump") == 0) {
+        gimbal_trace_freeze();
+    }
     else if(strcmp(console_line, "help") == 0) {
-        log_info("COMMANDS status | log on/off | raw on/off | help");
+        log_info("COMMANDS status | timing | trace on/dump | log on/off | raw on/off | help");
         log_info("RUN auto; PA15 acknowledges fault");
     }
     else {
         log_warn("Unknown command: %s", console_line);
     }
+}
+
+static void gimbal_record_peak(uint32_t* peak, uint32_t elapsed) {
+    if(elapsed > *peak) {
+        *peak = elapsed;
+    }
+}
+
+static void gimbal_write_timing(void) {
+    gimbal_frame_begin("TIMING");
+    gimbal_frame_append("peak_us loop=%lu start_gap=%lu imu=%lu bus=%lu control_tx=%lu console=%lu\r\n",
+                        (unsigned long)gimbal_state.max_loop_us, (unsigned long)max_loop_gap_us,
+                        (unsigned long)max_imu_us, (unsigned long)max_bus_us,
+                        (unsigned long)max_control_us, (unsigned long)max_console_us);
+    gimbal_frame_append("yaw_mit queued=%lu busy=%lu\r\n",
+                        (unsigned long)yaw_tx_queued, (unsigned long)yaw_tx_busy);
+    if(gimbal_config.ops->read_irq_timing != NULL) {
+        GimbalIrqTiming irq;
+        gimbal_config.ops->read_irq_timing(&irq);
+        gimbal_frame_append("irq_peak_us can_rx=%lu imu_dma=%lu imu_critical=%lu\r\n",
+                            (unsigned long)irq.can_rx_us, (unsigned long)irq.imu_dma_us,
+                            (unsigned long)irq.imu_critical_us);
+    }
+    gimbal_frame_send();
 }
 
 static void gimbal_write_telemetry(uint32_t now_us) {

@@ -72,6 +72,19 @@ typedef struct {
     GimbalInputDiagnostic stopped;
 } GimbalStopDiagnostic;
 
+/** @brief 本拍周期性 MIT 帧提交到 CAN 发送队列的结果 */
+typedef enum {
+    GIMBAL_TX_IDLE,
+    GIMBAL_TX_BUSY,
+    GIMBAL_TX_QUEUED,
+} GimbalTxResult;
+
+typedef struct {
+    uint32_t can_rx_us;
+    uint32_t imu_dma_us;
+    uint32_t imu_critical_us;
+} GimbalIrqTiming;
+
 /** @brief 绑定电机控制、失能与串口接口 */
 typedef struct {
     void (*process_motor_bus)(void);
@@ -84,6 +97,10 @@ typedef struct {
     bool (*take_console_rx_reset)(void);
     bool (*write_console)(const char* data, uint32_t length);
     void (*format_led_diagnostics)(char* text, uint32_t capacity); /**< 可选；写入含结尾的短文本，不带换行 */
+    /** @brief 前台在发布本轮目标后调用一次，返回提交结果，非 IDLE 时写出尝试发送的位置 rad */
+    GimbalTxResult (*submit_due_targets)(float* position_rad);
+    /** @brief 可选，前台读取板级 CAN 接收、IMU 完成回调及采集临界区累计峰值，单位 us */
+    void (*read_irq_timing)(GimbalIrqTiming* timing);
 } GimbalPortOps;
 
 typedef struct {

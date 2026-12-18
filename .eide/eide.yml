@@ -35,6 +35,7 @@ targets:
         - src/infra
         - src/platform
         - src/service
+        - src/product/service
       libList: []
     excludeList: []
     settings: {}
@@ -119,6 +120,7 @@ targets:
         - src/infra
         - src/platform
         - src/service
+        - src/product/service
       libList: []
     excludeList: []
     settings: {}

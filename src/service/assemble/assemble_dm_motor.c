@@ -27,7 +27,8 @@
 #define DM_MODE_MAX_RETRY 3u
 #define DM_MODE_RETRY_FOREVER_DELAY_MS 2000u
 #define DM_CAN_DIAG_LOG_PERIOD_MS 1000u
-#define DM_TARGET_TX_PERIOD_MS 3u
+#define DM_TARGET_TX_PERIOD_US 3000u
+#define DM_TARGET_TX_RETRY_US  1000u
 #define DM_RELEASE_RETRY_MS 100u
 #define DM_RELEASE_QUERY_MS 20u
 #define DM_RELEASE_FEEDBACK_MAX_AGE_MS 200u
@@ -37,13 +38,10 @@
 #define DM_RESUME_RETRY_MS 10u
 #define DM_RESUME_MODE_BUDGET_MS 110u
 #define DM_FEEDBACK_STALE_TIMEOUT_MS 500u
-#define DM_FEEDBACK_LOG_PERIOD_MS 1000u
 #define DM_STALE_LOG_PERIOD_MS 1000u
 #define DM_GIMBAL_MIT_KP 2.0f
 #define DM_GIMBAL_MIT_KD 0.02f
 #define DM_GIMBAL_MIT_TORQUE_FF 0.0f
-#define DM_DEFAULT_TARGET_SPEED_LIMIT_RAD_S 30.0f
-#define DM_TARGET_VELOCITY_DT_MAX_US 40000u
 volatile float g_yaw_velocity = 0.0f;
 typedef enum {
     DM_RUNTIME_UNINITIALIZED = 0u,
@@ -60,10 +58,8 @@ static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
                                      const FDCAN_RxHeaderTypeDef* header,
                                      const uint8_t data[64],
                                      void* user);
-static bool dm_feedback_is_fresh(uint32_t now_ms);
-static bool dm_send_current_target(void);
+static bool dm_feedback_is_fresh(void);
 static BusMotorStatus dm_send_impedance_target(float position, float velocity);
-static float dm_target_velocity(float position, uint32_t now_us);
 static void dm_record_target_sent(float position, uint32_t now_us);
 static bool dm_enter_mit_reference(void);
 static void dm_process_released(uint32_t now_ms);
@@ -74,6 +70,7 @@ static void dm_try_enter_ready(uint32_t now_ms, const BusMotorFeedback* feedback
 static void dm_log_rx_diagnostic(void);
 static void dm_log_can_diagnostic(const char* action);
 static void dm_restart_runtime_handshake(uint32_t now_ms, uint32_t delay_ms);
+static void dm_schedule_runtime_handshake(uint32_t now_ms, uint32_t delay_ms);
 
 static const DmMotorConfig s_dm_config = {
     .can_id = DM_GIMBAL_CAN_ID,
@@ -108,6 +105,7 @@ static bool s_hold_target_ready = false;
 static bool s_external_target_active;
 static uint32_t s_external_target_ms, s_external_target_timeout_ms;
 static volatile uint32_t s_feedback_rx_ms;
+static volatile uint32_t s_feedback_rx_us;
 static volatile uint32_t s_feedback_sequence;
 static uint32_t s_enable_feedback_sequence;
 static bool s_release_requested, s_release_command_sent, s_rearm_pending;
@@ -122,11 +120,10 @@ static const char* s_resume_wait_reason;
 static float s_target_position = 0.0f;
 static float s_last_sent_target;
 static bool s_last_sent_target_valid;
-static float s_target_speed_limit = DM_DEFAULT_TARGET_SPEED_LIMIT_RAD_S;
-static uint32_t s_last_impedance_tx_us;
-static uint32_t s_last_feedback_seen_ms = 0u;
-static uint32_t s_last_target_tx_ms = 0u;
-static uint32_t s_last_feedback_log_ms = 0u;
+static float s_run_max_speed;
+static uint32_t s_last_target_queued_us;
+static uint32_t s_last_target_attempt_us;
+static bool s_target_tx_retry;
 static uint32_t s_last_stale_log_ms = 0u;
 static uint32_t s_last_can_diag_log_ms = 0u;
 static uint32_t s_seen_can_recovery_count = 0u;
@@ -139,6 +136,19 @@ static DmRuntimeState s_runtime_state = DM_RUNTIME_UNINITIALIZED;
 static volatile uint32_t s_raw_rx_count = 0u;
 static volatile uint32_t s_last_raw_rx_id = 0u;
 static volatile uint8_t s_last_raw_rx_data[8];
+
+// ! ========================= 接 口 变 量 定 义 ========================= ! //
+
+const MotorExecutionDmBackend dm_execution_backend = {
+    .process = assemble_dm_motor_process,
+    .is_ready = assemble_dm_motor_is_ready,
+    .read = assemble_dm_motor_read_feedback,
+    .set_target = assemble_dm_motor_set_target_position_guarded,
+    .submit_due = assemble_dm_motor_submit_due_target,
+    .clear_target = assemble_dm_motor_clear_control_target,
+    .set_released = assemble_dm_motor_set_released,
+    .is_released = assemble_dm_motor_is_released,
+};
 
 SystemStatus assemble_dm_motor(void) {
     BusMotorStatus status;
@@ -176,7 +186,9 @@ SystemStatus assemble_dm_motor(void) {
     s_hold_target_ready = false;
     s_external_target_active = false;
     s_last_sent_target_valid = false;
+    s_run_max_speed = 0.0f;
     s_feedback_rx_ms = 0u;
+    s_feedback_rx_us = 0u;
     s_feedback_sequence = s_enable_feedback_sequence = 0u;
     s_release_requested = s_release_command_sent = s_rearm_pending = false;
     s_resume_limits_valid = false;
@@ -187,11 +199,8 @@ SystemStatus assemble_dm_motor(void) {
     s_resume_query_sent = false;
     s_resume_wait_reason = "mode";
     s_target_position = 0.0f;
-    s_target_speed_limit = DM_DEFAULT_TARGET_SPEED_LIMIT_RAD_S;
-    s_last_impedance_tx_us = delay_now_us();
-    s_last_feedback_seen_ms = now_ms;
-    s_last_target_tx_ms = now_ms;
-    s_last_feedback_log_ms = now_ms;
+    s_last_target_attempt_us = delay_now_us();
+    s_target_tx_retry = false;
     s_last_stale_log_ms = now_ms;
     s_last_can_diag_log_ms = now_ms - DM_CAN_DIAG_LOG_PERIOD_MS;
     s_seen_can_recovery_count = can_get_recovery_count(&hfdcan1);
@@ -292,7 +301,6 @@ void assemble_dm_motor_process(void) {
 
     if(updated) {
         s_feedback_seen = true;
-        s_last_feedback_seen_ms = s_feedback_rx_ms;
     }
 
     /* 与成功示例 motor_test_process() 相同：故障只在主循环执行安全失能 */
@@ -332,8 +340,6 @@ void assemble_dm_motor_process(void) {
         if(dm_enter_mit_reference()) {
             s_enabled = true;
             s_runtime_state = DM_RUNTIME_WAIT_FEEDBACK;
-            s_last_feedback_seen_ms = now;
-            s_last_target_tx_ms = now;
             log_info("DM MIT enabled; waiting feedback to lock current position");
         }
         else if(s_mode_attempt < DM_MODE_MAX_RETRY) {
@@ -354,55 +360,65 @@ void assemble_dm_motor_process(void) {
     }
 
     now = HAL_GetTick();
-    if(updated) {
-        s_feedback_seen = true;
-        s_last_feedback_seen_ms = s_feedback_rx_ms;
-
-        if(s_runtime_state == DM_RUNTIME_WAIT_FEEDBACK && s_enabled && !s_fault_latched &&
-           feedback.error_code == 0x01u &&
-           (int32_t)(feedback_sequence - s_enable_feedback_sequence) > 0) {
-            dm_try_enter_ready(now, &feedback);
-            if(s_release_requested)
-                return;
-        }
-
-        if((uint32_t)(now - s_last_feedback_log_ms) >= DM_FEEDBACK_LOG_PERIOD_MS) {
-            s_last_feedback_log_ms = now;
-            log_info("DM fb pos=%.3f spd=%.3f tor=%.3f state=0x%02X ready=%u",
-                     (double)feedback.position,
-                     (double)feedback.velocity,
-                     (double)feedback.torque,
-                     feedback.error_code,
-                     assemble_dm_motor_is_ready() ? 1u : 0u);
-        }
+    if(updated && s_runtime_state == DM_RUNTIME_WAIT_FEEDBACK && s_enabled && !s_fault_latched &&
+       feedback.error_code == 0x01u && (int32_t)(feedback_sequence - s_enable_feedback_sequence) > 0) {
+        dm_try_enter_ready(now, &feedback);
+        if(s_release_requested) return;
     }
 
     if(s_external_target_active &&
        ((uint32_t)(now - s_external_target_ms) > s_external_target_timeout_ms ||
-        !dm_feedback_is_fresh(now))) {
+        !dm_feedback_is_fresh())) {
         assemble_dm_motor_clear_control_target();
     }
-    if(can_tx_ready(&hfdcan1) &&
-       s_runtime_state == DM_RUNTIME_READY && s_enabled && !s_fault_latched &&
-       s_hold_target_ready &&
-       (uint32_t)(now - s_last_target_tx_ms) >= DM_TARGET_TX_PERIOD_MS) {
-        s_last_target_tx_ms = now;
-        if(!dm_send_current_target()) {
-            dm_log_can_diagnostic("target resend");
-        }
+    primask = __get_PRIMASK();
+    __disable_irq();
+    now = HAL_GetTick();
+    uint32_t feedback_age_ms = now - s_feedback_rx_ms;
+    bool stale = s_feedback_seen && feedback_age_ms > DM_FEEDBACK_STALE_TIMEOUT_MS;
+    if(stale && !s_fault_latched) {
+        s_feedback_updated = false;
+        s_feedback_seen = false;
     }
-
-    if(s_feedback_seen && !dm_feedback_is_fresh(now)) {
+    __set_PRIMASK(primask);
+    if(stale) {
         if((uint32_t)(now - s_last_stale_log_ms) >= DM_STALE_LOG_PERIOD_MS) {
             s_last_stale_log_ms = now;
             log_warn("DM feedback stale; restart MIT handshake age=%lu ms",
-                     (unsigned long)(now - s_last_feedback_seen_ms));
+                     (unsigned long)feedback_age_ms);
             dm_log_can_diagnostic("feedback stale");
         }
         if(!s_fault_latched) {
-            dm_restart_runtime_handshake(now, DM_MODE_RETRY_DELAY_MS);
+            dm_schedule_runtime_handshake(now, DM_MODE_RETRY_DELAY_MS);
         }
     }
+}
+
+GimbalTxResult assemble_dm_motor_submit_due_target(float* position_rad) {
+    if(!assemble_dm_motor_is_ready()) return GIMBAL_TX_IDLE;
+    uint32_t now_us = delay_now_us();
+    uint32_t interval = s_target_tx_retry ? DM_TARGET_TX_RETRY_US : DM_TARGET_TX_PERIOD_US;
+    if(now_us - s_last_target_attempt_us < interval) return GIMBAL_TX_IDLE;
+
+    *position_rad = s_target_position;
+    if(s_external_target_active && s_last_sent_target_valid) {
+        uint32_t elapsed_us = now_us - s_last_target_queued_us;
+        if(elapsed_us > DM_TARGET_TX_PERIOD_US) elapsed_us = DM_TARGET_TX_PERIOD_US;
+        float step = s_run_max_speed * ((float)elapsed_us * 1.0e-6f);
+        *position_rad = fminf(fmaxf(*position_rad, s_last_sent_target - step), s_last_sent_target + step);
+    }
+    s_last_target_attempt_us = now_us;
+    if(!can_tx_ready(&hfdcan1) || dm_send_impedance_target(*position_rad, 0.0f) != MOTOR_STATUS_OK) {
+        s_target_tx_retry = true;
+        dm_log_can_diagnostic("target resend");
+        return GIMBAL_TX_BUSY;
+    }
+    dm_record_target_sent(*position_rad, now_us);
+    return GIMBAL_TX_QUEUED;
+}
+
+void assemble_dm_motor_set_run_speed_limit(float max_speed_rad_s) {
+    s_run_max_speed = max_speed_rad_s;
 }
 
 void assemble_dm_motor_set_position_limits(float min_position, float max_position) {
@@ -428,7 +444,6 @@ void assemble_dm_motor_set_released(bool released) {
     s_external_target_active = false;
     s_last_sent_target_valid = false;
     s_target_position = 0.0f;
-    s_target_speed_limit = DM_DEFAULT_TARGET_SPEED_LIMIT_RAD_S;
     s_mode_attempt = 0u;
     s_rearm_pending = !released;
     if(released) {
@@ -616,32 +631,30 @@ static void dm_process_resume(uint32_t now_ms) {
         return;
     }
     s_target_position = current.position;
-    s_target_speed_limit = DM_DEFAULT_TARGET_SPEED_LIMIT_RAD_S;
     dm_record_target_sent(current.position, delay_now_us());
     s_hold_target_ready = true;
     s_rearm_pending = false;
-    s_last_target_tx_ms = HAL_GetTick();
     s_runtime_state = DM_RUNTIME_READY;
     log_info("DM resume ready pos=%.3f rad", (double)current.position);
 }
 
 bool assemble_dm_motor_has_feedback(void) {
-    return dm_feedback_is_fresh(HAL_GetTick());
+    return dm_feedback_is_fresh();
 }
 
 bool assemble_dm_motor_is_ready(void) {
-    return !s_release_requested && can_tx_ready(&hfdcan1) &&
+    return !s_release_requested && !s_fault_pending &&
            s_runtime_state == DM_RUNTIME_READY &&
            s_enabled &&
            !s_fault_latched &&
            s_hold_target_ready &&
-           dm_feedback_is_fresh(HAL_GetTick());
+           dm_feedback_is_fresh();
 }
 
 bool assemble_dm_motor_get_position(float* position) {
     uint32_t primask;
 
-    if(position == NULL || !dm_feedback_is_fresh(HAL_GetTick())) {
+    if(position == NULL || !dm_feedback_is_fresh()) {
         return false;
     }
 
@@ -655,23 +668,22 @@ bool assemble_dm_motor_get_position(float* position) {
 }
 
 bool assemble_dm_motor_set_target_position(float position, float speed) {
-    if(!assemble_dm_motor_is_ready() || !isfinite(position) || !isfinite(speed) || speed < 0.0f) {
+    if(!assemble_dm_motor_is_ready() || !can_tx_ready(&hfdcan1) ||
+       !isfinite(position) || !isfinite(speed) || speed < 0.0f) {
         return false;
     }
 
-    /*
-     * Only update the desired target here. assemble_dm_motor_process() is the
-     * single 3 ms CAN producer for runtime MIT commands. The speed argument is
-     * a velocity limit; the MIT velocity setpoint is derived from target motion
-     */
+    /* 这里只暂存位置，正常增稳的 MIT 速度字段固定为零 */
     s_target_position = position;
-    s_target_speed_limit = speed;
     return true;
 }
 
-static bool dm_feedback_is_fresh(uint32_t now_ms) {
-    return s_feedback_seen &&
-           (uint32_t)(now_ms - s_feedback_rx_ms) <= DM_FEEDBACK_STALE_TIMEOUT_MS;
+static bool dm_feedback_is_fresh(void) {
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    bool fresh = s_feedback_seen && (uint32_t)(HAL_GetTick() - s_feedback_rx_ms) <= DM_FEEDBACK_STALE_TIMEOUT_MS;
+    __set_PRIMASK(key);
+    return fresh;
 }
 
 bool assemble_dm_motor_get_last_sent_target(float* position) {
@@ -680,19 +692,6 @@ bool assemble_dm_motor_get_last_sent_target(float* position) {
     *position = s_last_sent_target;
     return true;
 }
-static bool dm_send_current_target(void) {
-    BusMotorStatus status = dm_send_impedance_target(
-        s_target_position,
-        0.0f);
-
-    if(status == MOTOR_STATUS_OK) {
-        dm_record_target_sent(s_target_position, delay_now_us());
-        return true;
-    }
-
-    return false;
-}
-
 static BusMotorStatus dm_send_impedance_target(float position, float velocity) {
     const BusMotorImpedanceCommand command = {
         .position = position,
@@ -707,31 +706,12 @@ static BusMotorStatus dm_send_impedance_target(float position, float velocity) {
     return bus_motor.imp((BusMotorId)DM_GIMBAL_LOGICAL_ID, &command);
 }
 
-static float dm_target_velocity(float position, uint32_t now_us) {
-    uint32_t elapsed_us;
-    float velocity;
-    float limit;
-
-    if(!s_external_target_active || !s_last_sent_target_valid || !isfinite(position)) {
-        return 0.0f;
-    }
-    elapsed_us = now_us - s_last_impedance_tx_us;
-    if(elapsed_us == 0u || elapsed_us > DM_TARGET_VELOCITY_DT_MAX_US) {
-        return 0.0f;
-    }
-
-    velocity = (position - s_last_sent_target) * 1000000.0f / (float)elapsed_us;
-    limit = fminf(s_target_speed_limit, DM_DEFAULT_TARGET_SPEED_LIMIT_RAD_S);
-    if(!isfinite(velocity) || !isfinite(limit) || limit <= 0.0f) {
-        return 0.0f;
-    }
-    return fmaxf(-limit, fminf(limit, velocity));
-}
-
 static void dm_record_target_sent(float position, uint32_t now_us) {
     s_last_sent_target = position;
     s_last_sent_target_valid = true;
-    s_last_impedance_tx_us = now_us;
+    s_last_target_queued_us = now_us;
+    s_last_target_attempt_us = now_us;
+    s_target_tx_retry = false;
 }
 
 static bool dm_enter_mit_reference(void) {
@@ -776,7 +756,6 @@ static void dm_try_enter_ready(uint32_t now_ms, const BusMotorFeedback* feedback
 
     /* 第一帧使能后反馈作为安全保持点，再交给 IMU Yaw 改目标 */
     s_target_position = feedback->position;
-    s_target_speed_limit = DM_DEFAULT_TARGET_SPEED_LIMIT_RAD_S;
     status = dm_send_impedance_target(s_target_position, 0.0f);
     if(status != MOTOR_STATUS_OK) {
         s_hold_target_ready = false;
@@ -791,14 +770,11 @@ static void dm_try_enter_ready(uint32_t now_ms, const BusMotorFeedback* feedback
     dm_record_target_sent(s_target_position, delay_now_us());
     s_hold_target_ready = true;
     s_rearm_pending = false;
-    s_last_target_tx_ms = now_ms;
     s_runtime_state = DM_RUNTIME_READY;
     log_info("DM ready: hold current pos=%.3f rad", (double)feedback->position);
 }
 
 static void dm_restart_runtime_handshake(uint32_t now_ms, uint32_t delay_ms) {
-    s_external_target_active = false;
-    s_last_sent_target_valid = false;
     uint32_t primask = __get_PRIMASK();
 
     __disable_irq();
@@ -807,7 +783,12 @@ static void dm_restart_runtime_handshake(uint32_t now_ms, uint32_t delay_ms) {
     if(primask == 0u) {
         __enable_irq();
     }
+    dm_schedule_runtime_handshake(now_ms, delay_ms);
+}
 
+static void dm_schedule_runtime_handshake(uint32_t now_ms, uint32_t delay_ms) {
+    s_external_target_active = false;
+    s_last_sent_target_valid = false;
     s_enabled = false;
     s_hold_target_ready = false;
     s_runtime_state = DM_RUNTIME_WAIT_AUTO_MODE;
@@ -875,6 +856,7 @@ static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
 
     if(dm_motor_parse_feedback_frame(header->Identifier, data, &feedback) == MOTOR_STATUS_OK &&
        feedback.id == (BusMotorId)DM_GIMBAL_LOGICAL_ID) {
+        s_feedback_rx_us = delay_now_us();
         s_feedback_rx_ms = HAL_GetTick();
         s_feedback = feedback;
         ++s_feedback_sequence;
@@ -921,7 +903,7 @@ bool assemble_dm_motor_get_feedback_snapshot(BusMotorFeedback* feedback) {
         return false;
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    bool fresh = dm_feedback_is_fresh(HAL_GetTick());
+    bool fresh = dm_feedback_is_fresh();
     if(fresh) {
         *feedback = s_feedback;
     }
@@ -930,16 +912,25 @@ bool assemble_dm_motor_get_feedback_snapshot(BusMotorFeedback* feedback) {
 }
 
 /* Interface plumbing only; control tuning lives in gimbal_control.c */
-bool assemble_dm_motor_get_feedback_snapshot_age(BusMotorFeedback* feedback, uint32_t* age_ms) {
-    if(feedback == NULL || age_ms == NULL)
-        return false;
+bool assemble_dm_motor_read_feedback(MotorExecutionFeedback* sample) {
+    if(sample == NULL) return false;
     uint32_t key = __get_PRIMASK();
     __disable_irq();
     bool valid = s_feedback_seen;
-    *age_ms = HAL_GetTick() - s_feedback_rx_ms;
+    sample->age_ms = valid ? HAL_GetTick() - s_feedback_rx_ms : UINT32_MAX;
+    sample->rx_timestamp_us = s_feedback_rx_us;
+    sample->sequence = s_feedback_sequence;
     if(valid)
-        *feedback = s_feedback;
+        sample->feedback = s_feedback;
     __set_PRIMASK(key);
+    return valid;
+}
+bool assemble_dm_motor_get_feedback_snapshot_age(BusMotorFeedback* feedback, uint32_t* age_ms) {
+    if(feedback == NULL || age_ms == NULL) return false;
+    MotorExecutionFeedback sample;
+    bool valid = assemble_dm_motor_read_feedback(&sample);
+    *age_ms = sample.age_ms;
+    if(valid) *feedback = sample.feedback;
     return valid;
 }
 bool assemble_dm_motor_set_target_position_guarded(float position, float speed, uint32_t timeout_ms) {

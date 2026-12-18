@@ -161,6 +161,9 @@ bool can_tx_ready(FDCAN_HandleTypeDef* hcan);
  */
 uint32_t can_get_recovery_count(FDCAN_HandleTypeDef* hcan);
 
+/** @brief 上电以来 CAN1 FIFO0 单次接收回调的最大耗时，含读取、分发及期间的抢占，单位 us 向上取整，尚无样本时为 0 */
+uint32_t can1_rx_irq_peak_us(void);
+
 
 /**
  * @brief Platform CAN API version used to detect stale incremental-build objects

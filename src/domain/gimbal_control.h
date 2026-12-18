@@ -50,6 +50,8 @@ typedef struct {
     uint32_t age_ms;
     bool ready;
     bool velocity_valid;
+    uint32_t rx_timestamp_us; /**< 状态反馈在 MCU 的接收时刻，与 IMU 共用微秒时钟，可回绕 */
+    uint32_t sequence;        /**< 每轴每收到一帧新的状态反馈递增，0 是有效序号 */
 } GimbalMotorFeedback;
 
 /** @brief 输出编码器单位的位置目标，通过既有驱动接口提交 */
@@ -92,6 +94,7 @@ typedef struct {
     uint32_t imu_max_age_us;
     uint32_t stall_timeout_us;
     uint32_t fusion_max_skew_us;
+    uint32_t yaw_ff_hold_us; /**< 相邻对齐观测之间可保持上次底座速率的时间，单位 us，0 表示不保持 */
     float yaw_ff_gain;
     float yaw_ff_lead_s;
     float yaw_ff_filter_s;
@@ -104,7 +107,8 @@ typedef struct {
     float angle_jacobian[GIMBAL_AXIS_COUNT][GIMBAL_AXIS_COUNT];
     float angle_rate[GIMBAL_AXIS_COUNT];
     float base_rate[3]; /**< 扣除关节运动后，表达于载荷机体系的底座角速度 */
-    bool velocity_aligned;
+    bool velocities_valid; /**< 全部参与运算的电机速度有效且未超龄 */
+    bool velocity_aligned; /**< 本次各轴速度与 IMU 的时差均满足融合条件 */
 } GimbalKinematics;
 
 typedef struct {
@@ -113,8 +117,12 @@ typedef struct {
     float filtered_goal;
     float error;
     float rate;
-    uint32_t last_us;
-    uint32_t sequence;
+    uint32_t last_tick_us;      /**< 上一次按本轴周期检查到新 IMU 的时刻，用于识别调度停滞 */
+    uint32_t tick_sequence;     /**< 上述调度检查使用的 IMU 序号 */
+    uint32_t last_us;           /**< 上次生成并尝试提交目标的时刻，限制提交频率 */
+    uint32_t sequence;          /**< 上次生成目标使用的 IMU 序号 */
+    uint32_t last_command_us;   /**< 上次采纳目标的时刻，决定下一目标的滤波与限速步长 */
+    uint32_t feedback_sequence; /**< 上次采纳的本轴状态反馈，提交被拒绝时由 service 恢复 */
 } GimbalAxisState;
 
 typedef struct {
@@ -122,6 +130,9 @@ typedef struct {
     GimbalKinematics kinematics;
     float yaw_base_rate;
     float yaw_ff_position;
+    float yaw_observed_rate;       /**< 最近一次真正对齐的三轴速度推得的底座偏航速率 */
+    uint32_t yaw_observation_us;   /**< 对应的 IMU 样本时刻，与电机反馈使用同一时钟 */
+    bool yaw_observation_valid;
     bool running;
 } GimbalControl;
 
@@ -135,7 +146,9 @@ GimbalControlStatus gimbal_control_check(const GimbalControlConfig* config,
 GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalControlConfig* config,
                                          const GimbalMeasurement* measurement, const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us);
 
-/** @brief 每轮调用，故障检查不受控制周期限制；updated 表示需要提交目标 */
+/** @brief 每轮检查故障，每轴到期且有新 IMU 才生成目标，横滚与俯仰另须本轴新反馈
+ *  @details 拒绝时由调用方恢复该轴 command、filtered_goal、last_command_us 和 feedback_sequence
+ *           保留尝试时刻 last_us 与对应 IMU sequence，以原周期重试 */
 GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalControlConfig* config,
                                           const GimbalMeasurement* measurement, const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT],
                                           uint32_t now_us, GimbalMotorCommand command[GIMBAL_AXIS_COUNT]);

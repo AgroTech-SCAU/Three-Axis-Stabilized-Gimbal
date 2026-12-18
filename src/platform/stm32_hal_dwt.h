@@ -11,5 +11,7 @@
 
 void dwt_init(void);
 uint32_t dwt_get_us(void);
+/** @brief 将一次 DWT 周期差按初始化时的系统频率换算为整微秒，向上取整，未初始化时返回 0 */
+uint32_t dwt_cycles_to_us_ceil(uint32_t cycles);
 
 #endif

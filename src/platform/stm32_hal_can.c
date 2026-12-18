@@ -1,5 +1,7 @@
 #include "stm32_hal_can.h"
 
+#include "stm32_hal_dwt.h"
+
 #include <stddef.h>
 #include <string.h>
 
@@ -36,6 +38,7 @@ typedef struct {
  * @brief CAN 接收回调槽位表
  */
 static CanRxCallbackSlot s_rx_slots[CAN_RX_CALLBACK_SLOT_NUM];
+static volatile uint32_t s_can1_rx_irq_peak_cycles;
 
 typedef struct {
     FDCAN_HandleTypeDef* hcan;
@@ -467,6 +470,10 @@ uint32_t can_get_recovery_count(FDCAN_HandleTypeDef* hcan) {
     return runtime == NULL ? 0u : runtime->recovery_count;
 }
 
+uint32_t can1_rx_irq_peak_us(void) {
+    return dwt_cycles_to_us_ceil(s_can1_rx_irq_peak_cycles);
+}
+
 // ! ========================= 私 有 函 数 实 现 ========================= ! //
 
 /**
@@ -498,14 +505,19 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef* hfdcan, uint32_t rx_fifo0_it
         return;
     }
 
+    uint32_t start = DWT->CYCCNT;
     while(HAL_FDCAN_GetRxFifoFillLevel(hfdcan, FDCAN_RX_FIFO0) > 0u && frame_count < CAN_RX_MAX_FRAMES_PER_IRQ) {
         memset(rx_data, 0, sizeof(rx_data));
         if(HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK) {
-            return;
+            break;
         }
         can_note_rx_activity(hfdcan);
         can_dispatch_rx(hfdcan, &rx_header, rx_data);
         ++frame_count;
+    }
+    uint32_t elapsed = DWT->CYCCNT - start;
+    if(hfdcan == &hfdcan1 && elapsed > s_can1_rx_irq_peak_cycles) {
+        s_can1_rx_irq_peak_cycles = elapsed;
     }
 }
 

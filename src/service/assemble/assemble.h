@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "bus_motor/bus_motor.h"
+#include "motor_execution.h"
 extern volatile float g_yaw_velocity;
 // ! ========================= 接 口 变 量 / Typedef 声 明 ========================= ! //
 
@@ -12,6 +13,8 @@ typedef enum {
     SYSTEM_STATUS_ERROR,
 } SystemStatus;
 
+extern const MotorExecutionHtBackend ht_execution_backend;
+extern const MotorExecutionDmBackend dm_execution_backend;
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //
 
@@ -31,16 +34,24 @@ bool assemble_ht_motor_set_target_position(uint16_t id, float position);
 bool assemble_ht_motor_set_target_position_speed(uint16_t id, float position, float speed);
 bool assemble_ht_motor_set_target_speed(uint16_t id, float speed);
 bool assemble_ht_motor_get_feedback_snapshot_age(uint16_t id, BusMotorFeedback* feedback, uint32_t* age_ms);
+/** @brief 返回有后续反馈确认的编码器快照，样本及元数据来自同一帧 */
+bool assemble_ht_motor_read_feedback(uint16_t id, MotorExecutionFeedback* sample);
 bool assemble_ht_motor_set_control_target(uint16_t id, float position, float speed, uint32_t timeout_ms);
 void assemble_ht_motor_cancel_control(uint16_t id);
 SystemStatus assemble_dm_motor(void);
 void assemble_dm_motor_process(void);
+/** @brief 目标更新后提交到期的 MIT 帧，BUSY 和 QUEUED 时返回本次尝试的位置 rad */
+GimbalTxResult assemble_dm_motor_submit_due_target(float* position_rad);
 void assemble_dm_motor_set_position_limits(float min_position, float max_position);
+/** @brief 绑定运行中 MIT 位置指令的最大变化率 rad/s，取项目 YAW 轴的 max_speed */
+void assemble_dm_motor_set_run_speed_limit(float max_speed_rad_s);
 void assemble_dm_motor_set_released(bool released);
 bool assemble_dm_motor_is_released(void);
 bool assemble_dm_motor_get_last_sent_target(float* position);
 bool assemble_dm_motor_get_feedback_snapshot(BusMotorFeedback* feedback);
 bool assemble_dm_motor_get_feedback_snapshot_age(BusMotorFeedback* feedback, uint32_t* age_ms);
+/** @brief 读取最新已接收的达妙反馈及其共同发布的时间戳、序号 */
+bool assemble_dm_motor_read_feedback(MotorExecutionFeedback* sample);
 bool assemble_dm_motor_set_target_position_guarded(float position, float speed, uint32_t timeout_ms);
 void assemble_dm_motor_clear_control_target(void);
 bool assemble_ht_motor_get_feedback_snapshot(uint16_t id, BusMotorFeedback* feedback);

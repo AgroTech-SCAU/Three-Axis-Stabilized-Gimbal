@@ -21,4 +21,9 @@ void stm32_bmi088_register_callbacks(void);
 void stm32_bmi088_spi_txrx_complete_callback(SPI_HandleTypeDef* hspi);
 void stm32_bmi088_spi_error_callback(SPI_HandleTypeDef* hspi);
 
+/** @brief 上电以来 SPI2 DMA 完成回调的最大耗时，含抢占，单位 us 向上取整，尚无样本时为 0 */
+uint32_t stm32_bmi088_dma_irq_peak_us(void);
+/** @brief 上电以来 BMI088 最外层临界区的最大耗时，覆盖嵌套调用，单位 us 向上取整，尚无样本时为 0 */
+uint32_t stm32_bmi088_irq_mask_peak_us(void);
+
 #endif

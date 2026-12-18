@@ -9,6 +9,8 @@
 #define GIMBAL_YAW_MOTOR_ID 1u
 #define GIMBAL_ROLL_MOTOR_ID 8u
 #define GIMBAL_PITCH_MOTOR_ID 2u
+/** @brief 每台高擎在正常运行时的反馈查询周期，单位 ms */
+#define GIMBAL_HT_FEEDBACK_PERIOD_MS 20u
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //
 

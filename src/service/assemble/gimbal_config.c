@@ -27,6 +27,7 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
             .imu_max_age_us = 10000u,
             .stall_timeout_us = 100000u,
             .fusion_max_skew_us = 10000u,
+            .yaw_ff_hold_us = GIMBAL_HT_FEEDBACK_PERIOD_MS * 1000u,
             .yaw_ff_gain = 0.8f,
             .yaw_ff_lead_s = 0.10f,
             .yaw_ff_filter_s = 0.006f,

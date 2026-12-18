@@ -2,6 +2,7 @@
 
 #include "bus_motor/ht_motor.h"
 #include "delay.h"
+#include "gimbal_config.h"
 #include "log.h"
 #include "stm32_hal_can.h"
 
@@ -10,7 +11,9 @@
 
 #define HT_PITCH_MOTOR_ID          2u
 #define HT_ROLL_MOTOR_ID           8u
-#define HT_FEEDBACK_PERIOD_MS      20u
+#define HT_FEEDBACK_PERIOD_MS      GIMBAL_HT_FEEDBACK_PERIOD_MS
+/* 两轴查询错开 5 ms，同轮反馈仍可落入模型的 10 ms 速度对齐窗口 */
+#define HT_READY_QUERY_SPACING_MS   5u
 #define HT_DISCOVERY_PERIOD_MS      250u
 #define HT_DISCOVERY_MAX_PERIOD_MS  4000u
 #define HT_TARGET_TX_PERIOD_MS     10u
@@ -29,7 +32,11 @@ static uint8_t ht_motor_rx_length(uint32_t data_length);
 static float ht_motor_wrap_one_turn(float position);
 static float ht_motor_nearest_absolute_target(float current_position,
     float encoder_target);
-static bool ht_feedback_is_fresh(uint8_t idx, uint32_t now_ms);
+static bool ht_feedback_is_fresh(uint8_t idx);
+static bool ht_check_runtime_feedback(uint8_t idx);
+static bool ht_ready_queries_can_alternate(void);
+static void ht_query_next_ready_motor(uint32_t now_ms);
+static void ht_query_feedback(uint8_t idx, uint32_t now_ms);
 static void ht_handle_can_recovery(uint32_t now_ms);
 static void ht_process_released(uint8_t idx, uint32_t now_ms);
 static void ht_log_can_diagnostic(const char* action, uint16_t id, BusMotorStatus motor_status, uint32_t now_ms);
@@ -39,7 +46,10 @@ static BusMotorFeedback s_feedback[HT_TEST_MOTOR_COUNT];
 static volatile float s_raw_position[HT_TEST_MOTOR_COUNT];
 static volatile bool s_feedback_seen[HT_TEST_MOTOR_COUNT];
 static volatile uint32_t s_last_feedback_seen_ms[HT_TEST_MOTOR_COUNT];
+static volatile uint32_t s_feedback_rx_us[HT_TEST_MOTOR_COUNT];
 static uint32_t s_last_feedback_request_ms[HT_TEST_MOTOR_COUNT];
+static uint32_t s_last_ready_query_ms;
+static uint8_t s_next_ready_query;
 static uint32_t s_last_target_tx_ms[HT_TEST_MOTOR_COUNT];
 static bool s_position_command_sent[HT_TEST_MOTOR_COUNT];
 static bool s_control_active[HT_TEST_MOTOR_COUNT];
@@ -82,6 +92,18 @@ static const BusMotorPortOps ht_motor_ops = {
     .delay_ms = delay_ms,
 };
 
+// ! ========================= 接 口 变 量 定 义 ========================= ! //
+
+const MotorExecutionHtBackend ht_execution_backend = {
+    .process = assemble_ht_motor_process,
+    .has_feedback = assemble_ht_motor_has_feedback,
+    .read = assemble_ht_motor_read_feedback,
+    .set_target = assemble_ht_motor_set_control_target,
+    .clear_target = assemble_ht_motor_cancel_control,
+    .set_released = assemble_ht_motor_set_released,
+    .is_released = assemble_ht_motor_is_released,
+};
+
 SystemStatus assemble_ht_motor(void) {
     BusMotorConfig config = {
         .ops = &ht_motor_ops,
@@ -102,6 +124,7 @@ SystemStatus assemble_ht_motor(void) {
         s_raw_position[i] = 0.0f;
         s_feedback_seen[i] = false;
         s_last_feedback_seen_ms[i] = 0u;
+        s_feedback_rx_us[i] = 0u;
         s_last_feedback_request_ms[i] = HAL_GetTick();
         s_last_target_tx_ms[i] = 0u;
         s_position_command_sent[i] = false;
@@ -116,6 +139,8 @@ SystemStatus assemble_ht_motor(void) {
         s_discovery_period_ms[i] = HT_DISCOVERY_PERIOD_MS;
     }
     s_last_can_diag_log_ms = 0u;
+    s_last_ready_query_ms = HAL_GetTick() - HT_FEEDBACK_PERIOD_MS;
+    s_next_ready_query = 0u;
     s_seen_can_recovery_count = can_get_recovery_count(&hfdcan1);
 
     can_status = can_register_rx_callback(&hfdcan1, ht_motor_can_rx_callback, NULL);
@@ -167,33 +192,14 @@ void assemble_ht_motor_process(void) {
     uint8_t i;
 
     ht_handle_can_recovery(now);
+    bool alternate_queries = ht_ready_queries_can_alternate();
     for(uint8_t k=0; k<HT_TEST_MOTOR_COUNT; ++k) {
         if(s_control_active[k] && (uint32_t)(now-s_control_ms[k])>s_control_timeout[k])
             assemble_ht_motor_cancel_control(s_ht_motor_ids[k]);
     }
 
     for(i = 0u; i < HT_TEST_MOTOR_COUNT; ++i) {
-        bool fresh = ht_feedback_is_fresh(i, now);
-
-        if(s_feedback_seen[i] && !fresh) {
-            uint32_t primask = __get_PRIMASK();
-            __disable_irq();
-            s_feedback_seen[i] = false;
-            s_control_active[i] = false;
-            s_position_command_sent[i] = false;
-            s_stop_command_sent[i] = false;
-            s_discovery_period_ms[i] = HT_DISCOVERY_PERIOD_MS;
-            if(primask == 0u) {
-                __enable_irq();
-            }
-            fresh = false;
-            if((uint32_t)(now - s_last_can_diag_log_ms) >= HT_CAN_DIAG_LOG_PERIOD_MS) {
-                s_last_can_diag_log_ms = now;
-                log_warn("HT feedback stale id=%u age=%lu ms; return to discovery",
-                         s_ht_motor_ids[i],
-                         (unsigned long)(now - s_last_feedback_seen_ms[i]));
-            }
-        }
+        bool fresh = ht_check_runtime_feedback(i);
 
         if(s_release_requested[i]) ht_process_released(i, now);
 
@@ -205,6 +211,7 @@ void assemble_ht_motor_process(void) {
          * traffic from driving TEC to Bus-Off when no node is ready to ACK
          */
         if(!fresh) {
+            alternate_queries = false;
             if(can_tx_ready(&hfdcan1) &&
                (uint32_t)(now - s_last_feedback_request_ms[i]) >= s_discovery_period_ms[i]) {
                 uint32_t next_period;
@@ -247,14 +254,13 @@ void assemble_ht_motor_process(void) {
             continue;
         }
 
-        if(can_tx_ready(&hfdcan1) &&
+        if(!alternate_queries && can_tx_ready(&hfdcan1) &&
            (uint32_t)(now - s_last_feedback_request_ms[i]) >= HT_FEEDBACK_PERIOD_MS) {
-            s_last_feedback_request_ms[i] = now;
-            status = ht_motor_request_feedback(s_ht_motor_ids[i]);
-            if(status != MOTOR_STATUS_OK) {
-                ht_log_can_diagnostic("feedback request", s_ht_motor_ids[i], status, now);
-            }
+            ht_query_feedback(i, now);
         }
+    }
+    if(alternate_queries && can_tx_ready(&hfdcan1)) {
+        ht_query_next_ready_motor(now);
     }
 
     for(i = 0u; i < HT_TEST_MOTOR_COUNT; ++i) {
@@ -331,7 +337,7 @@ bool assemble_ht_motor_is_released(uint16_t id) {
 }
 
 static void ht_process_released(uint8_t idx, uint32_t now_ms) {
-    uint32_t period = ht_feedback_is_fresh(idx, now_ms) ?
+    uint32_t period = ht_feedback_is_fresh(idx) ?
         HT_RELEASE_RETRY_MS : s_discovery_period_ms[idx];
     if(!can_tx_ready(&hfdcan1) || (uint32_t)(now_ms - s_last_release_tx_ms[idx]) < period) return;
     uint32_t sequence = s_feedback_sequence[idx];
@@ -346,18 +352,47 @@ static void ht_process_released(uint8_t idx, uint32_t now_ms) {
     }
 }
 
+static bool ht_ready_queries_can_alternate(void) {
+    for(unsigned i = 0u; i < HT_TEST_MOTOR_COUNT; ++i) {
+        if(s_release_requested[i] || !s_stop_command_sent[i] ||
+           s_feedback_sequence[i] == s_stop_feedback_sequence[i] || !ht_feedback_is_fresh(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void ht_query_next_ready_motor(uint32_t now_ms) {
+    uint8_t idx = s_next_ready_query;
+    uint32_t spacing_ms = idx == 0u ? HT_FEEDBACK_PERIOD_MS - HT_READY_QUERY_SPACING_MS
+                                    : HT_READY_QUERY_SPACING_MS;
+    if(now_ms - s_last_ready_query_ms < spacing_ms ||
+       now_ms - s_last_feedback_request_ms[idx] < HT_FEEDBACK_PERIOD_MS) {
+        return;
+    }
+    s_next_ready_query = (uint8_t)((idx + 1u) % HT_TEST_MOTOR_COUNT);
+    s_last_ready_query_ms = now_ms;
+    ht_query_feedback(idx, now_ms);
+}
+
+static void ht_query_feedback(uint8_t idx, uint32_t now_ms) {
+    s_last_feedback_request_ms[idx] = now_ms;
+    BusMotorStatus status = ht_motor_request_feedback(s_ht_motor_ids[idx]);
+    if(status != MOTOR_STATUS_OK) {
+        ht_log_can_diagnostic("feedback request", s_ht_motor_ids[idx], status, now_ms);
+    }
+}
+
 bool assemble_ht_motor_has_feedback(uint16_t id) {
     uint8_t idx = ht_motor_index_by_id(id);
 
-    return idx < HT_TEST_MOTOR_COUNT && ht_feedback_is_fresh(idx, HAL_GetTick());
+    return ht_feedback_is_fresh(idx);
 }
 
 bool assemble_ht_motor_get_raw_position(uint16_t id, float* position) {
     uint8_t idx = ht_motor_index_by_id(id);
     uint32_t primask;
-    uint32_t now = HAL_GetTick();
-
-    if(idx >= HT_TEST_MOTOR_COUNT || position == NULL || !ht_feedback_is_fresh(idx, now)) {
+    if(idx >= HT_TEST_MOTOR_COUNT || position == NULL || !ht_feedback_is_fresh(idx)) {
         return false;
     }
 
@@ -422,7 +457,7 @@ bool assemble_ht_motor_set_target_position_speed(uint16_t id, float position, fl
     uint32_t now = HAL_GetTick();
 
     if(idx >= HT_TEST_MOTOR_COUNT || s_release_requested[idx] || !can_tx_ready(&hfdcan1) ||
-       !ht_feedback_is_fresh(idx, now)) {
+       !ht_feedback_is_fresh(idx)) {
         return false;
     }
 
@@ -450,7 +485,7 @@ bool assemble_ht_motor_set_target_speed(uint16_t id, float speed) {
     uint32_t now = HAL_GetTick();
 
     if(idx >= HT_TEST_MOTOR_COUNT || s_release_requested[idx] || !can_tx_ready(&hfdcan1) ||
-       !ht_feedback_is_fresh(idx, now)) {
+       !ht_feedback_is_fresh(idx)) {
         return false;
     }
 
@@ -495,10 +530,11 @@ static void ht_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
         if(ht_motor_parse_feedback_frame(header->Identifier, data, len, &feedback) == MOTOR_STATUS_OK) {
             idx = ht_motor_index_by_id(feedback.id);
             if(idx < HT_TEST_MOTOR_COUNT) {
+                s_feedback_rx_us[idx] = delay_now_us();
+                s_last_feedback_seen_ms[idx] = HAL_GetTick();
                 s_raw_position[idx] = feedback.position;
                 feedback.position = ht_motor_wrap_one_turn(feedback.position);
                 s_feedback[idx] = feedback;
-                s_last_feedback_seen_ms[idx] = HAL_GetTick();
                 ++s_feedback_sequence[idx];
                 s_feedback_seen[idx] = true;
                 s_feedback_updated[idx] = true;
@@ -508,7 +544,7 @@ static void ht_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
     }
 }
 
-static bool ht_feedback_is_fresh(uint8_t idx, uint32_t now_ms) {
+static bool ht_feedback_is_fresh(uint8_t idx) {
     bool seen;
     uint32_t last_ms;
     uint32_t primask;
@@ -525,7 +561,30 @@ static bool ht_feedback_is_fresh(uint8_t idx, uint32_t now_ms) {
         __enable_irq();
     }
 
-    return seen && (uint32_t)(now_ms - last_ms) <= HT_FEEDBACK_STALE_TIMEOUT_MS;
+    return seen && (uint32_t)(HAL_GetTick() - last_ms) <= HT_FEEDBACK_STALE_TIMEOUT_MS;
+}
+
+static bool ht_check_runtime_feedback(uint8_t idx) {
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    bool seen = s_feedback_seen[idx];
+    uint32_t now_ms = HAL_GetTick();
+    uint32_t age_ms = now_ms - s_last_feedback_seen_ms[idx];
+    bool fresh = seen && age_ms <= HT_FEEDBACK_STALE_TIMEOUT_MS;
+    if(seen && !fresh) {
+        s_feedback_seen[idx] = false;
+        s_control_active[idx] = false;
+        s_position_command_sent[idx] = false;
+        s_stop_command_sent[idx] = false;
+        s_discovery_period_ms[idx] = HT_DISCOVERY_PERIOD_MS;
+    }
+    __set_PRIMASK(key);
+    if(seen && !fresh && now_ms - s_last_can_diag_log_ms >= HT_CAN_DIAG_LOG_PERIOD_MS) {
+        s_last_can_diag_log_ms = now_ms;
+        log_warn("HT feedback stale id=%u age=%lu ms; return to discovery",
+                 s_ht_motor_ids[idx], (unsigned long)age_ms);
+    }
+    return fresh;
 }
 
 static void ht_handle_can_recovery(uint32_t now_ms) {
@@ -639,7 +698,7 @@ bool assemble_ht_motor_get_feedback_snapshot(uint16_t id, BusMotorFeedback* feed
     if(idx >= HT_TEST_MOTOR_COUNT || feedback == NULL) return false;
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    bool fresh = ht_feedback_is_fresh(idx, HAL_GetTick());
+    bool fresh = ht_feedback_is_fresh(idx);
     if(fresh) {
         *feedback = s_feedback[idx];
         feedback->position = s_raw_position[idx];
@@ -648,16 +707,31 @@ bool assemble_ht_motor_get_feedback_snapshot(uint16_t id, BusMotorFeedback* feed
     return fresh;
 }
 
-bool assemble_ht_motor_get_feedback_snapshot_age(uint16_t id, BusMotorFeedback *f, uint32_t *age) {
-    uint8_t i=ht_motor_index_by_id(id);
-    if(i>=HT_TEST_MOTOR_COUNT || !f || !age) return false;
-    uint32_t key=__get_PRIMASK(); __disable_irq();
-    bool ready=s_feedback_seen[i] && s_stop_command_sent[i] &&
-        s_feedback_sequence[i]!=s_stop_feedback_sequence[i];
-    *age=HAL_GetTick()-s_last_feedback_seen_ms[i];
-    if(ready) { *f=s_feedback[i]; f->position=s_raw_position[i]; }
+bool assemble_ht_motor_read_feedback(uint16_t id, MotorExecutionFeedback* sample) {
+    uint8_t i = ht_motor_index_by_id(id);
+    if(i >= HT_TEST_MOTOR_COUNT || sample == NULL) return false;
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    bool seen = s_feedback_seen[i];
+    bool confirmed = seen && s_stop_command_sent[i] && s_feedback_sequence[i] != s_stop_feedback_sequence[i];
+    sample->age_ms = seen ? HAL_GetTick() - s_last_feedback_seen_ms[i] : UINT32_MAX;
+    sample->rx_timestamp_us = s_feedback_rx_us[i];
+    sample->sequence = s_feedback_sequence[i];
+    if(confirmed) {
+        sample->feedback = s_feedback[i];
+        sample->feedback.position = s_raw_position[i];
+    }
     __set_PRIMASK(key);
-    return ready && *age<=HT_FEEDBACK_STALE_TIMEOUT_MS && can_tx_ready(&hfdcan1);
+    return confirmed && sample->age_ms <= HT_FEEDBACK_STALE_TIMEOUT_MS;
+}
+
+bool assemble_ht_motor_get_feedback_snapshot_age(uint16_t id, BusMotorFeedback* feedback, uint32_t* age_ms) {
+    if(feedback == NULL || age_ms == NULL) return false;
+    MotorExecutionFeedback sample = { .age_ms = UINT32_MAX };
+    bool ready = assemble_ht_motor_read_feedback(id, &sample);
+    *age_ms = sample.age_ms;
+    if(ready) *feedback = sample.feedback;
+    return ready;
 }
 bool assemble_ht_motor_set_control_target(uint16_t id, float position, float speed, uint32_t timeout_ms) {
     uint8_t i=ht_motor_index_by_id(id);
