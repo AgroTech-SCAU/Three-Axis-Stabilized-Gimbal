@@ -170,9 +170,9 @@ python tools/analyze_ht.py B.log --timeline B.csv
 
 ## 构建
 
-将同名源码更新到现有 EIDE 工程
+EIDE 工程从 `src/` 收集源码，首次切换到本分支后重新构建，保留本地 HAL、CMSIS 及 CubeMX 生成文件
 
-本包沿用上传包的文件范围，HAL、CMSIS 和其余 CubeMX 生成文件需保留本地版本
+本次构建使用的 `Core/Src/fdcan.c` 中 FDCAN1 的 `TxEventsNbr` 为 8，重新生成后需核对这一项，若为 0 则 `trace ht` 仍记录软件事件，但没有硬件发帧时标
 
 ## 验证
 
