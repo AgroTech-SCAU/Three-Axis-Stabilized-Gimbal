@@ -92,6 +92,8 @@ USART1 使用 921600 baud、8N1，命令以 LF 或 CRLF 结束
 
 两台高擎的外环各保留 10 ms 最小间隔，新 IMU 样本和本轴新编码器反馈到齐后才推进位置修正，单轴提交失败保留该轴反馈用于下一次限频重试，已接受的轴照常推进
 
+高擎从本轴上次成功提交开始计时，滤波计算间隔最多 30 ms，限速计算间隔最多一个 20 ms 查询周期，当前 1.5 rad/s 对应的单步上限为 0.030 rad，长间隔后可能需要更多次提交才能追上目标
+
 YAW 按 3 ms 节拍独立生成位置目标，先处理反馈和握手，再计算目标，最后由一个发送入口提交到期的 MIT 帧，速度字段为零
 
 正常外部目标的每个 MIT 位置步长按最近一次成功入队的位置、原有速度上限及最多一个发帧周期约束，队列阻塞期间连续写入的新目标在恢复后逐帧追上
@@ -155,7 +157,7 @@ python tools/analyze_ht.py B.log --timeline B.csv
 | `src/product/app` | 应用入口、PA15、状态灯 |
 | `src/product/service` | 模式切换、姿态服务、三轴执行、总线和电机握手、时序记录 |
 | `src/product/assemble` | 板级配置、实例绑定、共享总线恢复及各电机后端适配 |
-| `src/product/domain` | 运动学与姿态位置外环 |
+| `src/product/domain` | 运动学、姿态位置外环与高擎查询调度 |
 | `src/components/device` | BMI088、RGB、电机协议 |
 | `src/platform` | STM32 HAL 适配 |
 | `src/components/infra` | 时间与日志基础接口 |

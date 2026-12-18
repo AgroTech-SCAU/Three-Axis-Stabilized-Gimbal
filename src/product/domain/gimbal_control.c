@@ -134,10 +134,16 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         float delta = gimbal_clamp(correction[i], -tuning->max_correction, tuning->max_correction);
         float goal = gimbal_clamp(motor[i].position + delta, lower, upper);
         elapsed = now_us - axis->last_command_us;
-        float dt = (elapsed > tuning->max_step_us ? tuning->max_step_us : elapsed) * 1.0e-6f;
-        float alpha = dt / (tuning->goal_filter_s + dt);
+        uint32_t filter_us = elapsed > tuning->max_step_us ? tuning->max_step_us : elapsed;
+        float filter_dt = filter_us * 1.0e-6f;
+        float alpha = filter_dt / (tuning->goal_filter_s + filter_dt);
         axis->filtered_goal += alpha * (goal - axis->filtered_goal);
-        float step = tuning->max_speed * dt;
+        /* 高擎恢复时不一次补齐积压位移，滤波仍按原来的时间推进 */
+        uint32_t step_us = filter_us;
+        if(tuning->step_period_us && step_us > tuning->step_period_us) {
+            step_us = tuning->step_period_us;
+        }
+        float step = tuning->max_speed * (step_us * 1.0e-6f);
         axis->rate_limited = fabsf(axis->filtered_goal - axis->command) > step;
         axis->command += gimbal_clamp(axis->filtered_goal - axis->command, -step, step);
         axis->command = gimbal_clamp(axis->command,

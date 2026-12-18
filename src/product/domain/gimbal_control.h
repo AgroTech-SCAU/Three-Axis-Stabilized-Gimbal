@@ -79,7 +79,8 @@ typedef struct {
     float command_speed;
     float goal_filter_s;
     uint32_t period_us;
-    uint32_t max_step_us;
+    uint32_t max_step_us;       /**< 滤波和位置增量的最大计算间隔，单位 us */
+    uint32_t step_period_us;    /**< 位置增量额外限制为一个反馈周期，单位 us，0 表示沿用 max_step_us */
     uint32_t feedback_max_age_ms;
     uint32_t command_timeout_ms;
 } GimbalAxisConfig;
