@@ -115,6 +115,33 @@ YAW 按 3 ms 节拍独立生成位置目标，先处理反馈和握手，再计�
 
 板载时标需要用外部抓包交叉核对，未确认不等于没有发出，电机内部采样延迟还需设备侧证据
 
+### 实验室采集与离线对照
+
+USART1 使用 921600、8N1，进入 RUN 后逐行发送下列命令，发送 `trace ht` 后做一次短动作，在突变附近立即发送 `trace dump`，等 `TRACE end` 出现再读 `timing` 和 `status`
+
+```text
+log off
+timing
+trace ht
+trace dump
+timing
+status
+```
+
+每个工况、每版固件单独保存一份含完整导出的日志，分别覆盖静止、ROLL、PITCH、带 YAW 的组合扰动，在仓库根目录用 Python 3 标准库运行
+
+```powershell
+python tools/analyze_ht.py A.log --timeline A.csv
+python tools/analyze_ht.py B.log --timeline B.csv
+```
+
+- `HT axis` 是从启动采集到冻结的统计，后面的分布只统计保留行，P95 使用最近秩法，比较时保持输入和窗口长度一致
+- `t_us` 相对启动采集的时刻，未知发帧事件仅按前台收集时刻排序，单次记录建议控制在一秒以内
+- `late_us` 是两次高擎控制尝试间隔超过 10 ms 的部分，包含等反馈的时间，`ready_delay_us` 只计本拍 IMU 和编码器两者都可见后的超期部分，不能直接当 CPU 阻塞时间
+- `no_rx_before_next_query` 只数两次成功查询间未观察到反馈的区间，`open_at_end` 另列窗口末尾未决项，存在主动上报时不能据此配对往返延迟
+- `observed_load_estimate` 按保留时段内的已确认发送与高擎接收帧估算，按 ID 是否超过 0x7FF 推定帧格式，忽略位填充及未观测流量，不能替代全总线抓包
+- `step_urad`、`speed_rad_s` 和 `dv_rad_s` 按成功提交的目标与真实时间差计算，`speed_code` 和 `position_code` 从已配对的 07 35 帧读取，二者都不能直接代表载荷实际运动
+
 `irq_peak_us` 分别报告 FDCAN1 RX FIFO0 接收回调、BMI088 SPI2 DMA 完成回调和 BMI088 最外层采集临界区的最大已测时长，单位为 µs
 
 ## 结构
