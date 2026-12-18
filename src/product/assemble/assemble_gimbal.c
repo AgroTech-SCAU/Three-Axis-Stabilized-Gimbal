@@ -7,6 +7,8 @@
 #include "motor_execution.h"
 #include "stm32_hal_bmi088.h"
 #include "stm32_hal_can.h"
+#include "stm32_hal_can_trace.h"
+#include "stm32_hal_dwt.h"
 #include "stm32_hal_uart.h"
 #include "user_io.h"
 
@@ -22,6 +24,9 @@ static bool s_gimbal_can1_recovery_active;
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
 static void gimbal_service_can(void);
+static void trace_begin(void);
+static bool trace_take(GimbalTraceFrame* frame);
+static void trace_end(GimbalTraceBus* bus);
 static void gimbal_read_irq_timing(GimbalIrqTiming* timing);
 static void gimbal_format_led_diagnostics(char* text, uint32_t capacity);
 
@@ -35,7 +40,14 @@ static const MotorExecutionConfig motor_config = {
     .roll_id = GIMBAL_ROLL_MOTOR_ID,
 };
 
+static const GimbalTraceOps trace_ops = {
+    .begin = trace_begin,
+    .take = trace_take,
+    .end = trace_end,
+};
+
 static const GimbalPortOps gimbal_ops = {
+    .trace = &trace_ops,
     .process_motor_bus = motor_execution_process_bus,
     .submit_due_targets = motor_execution_submit_due_targets,
     .read_motor = motor_execution_read,
@@ -92,6 +104,48 @@ SystemStatus assemble_gimbal(void) {
 }
 
 // ! ========================= 私 有 函 数 实 现 ========================= ! //
+
+static void trace_begin(void) {
+    can1_trace_begin();
+    motor_execution_trace_begin();
+    dwt_peaks_begin();
+}
+
+static bool trace_take(GimbalTraceFrame* frame) {
+    if(motor_execution_trace_take(frame)) return true;
+    CanTxObservation tx;
+    if(!can1_trace_take(&tx)) return false;
+    uint32_t id = tx.id & 0x7fu;
+    GimbalAxis axis = id == GIMBAL_PITCH_MOTOR_ID ? GIMBAL_AXIS_PITCH :
+                      id == GIMBAL_ROLL_MOTOR_ID ? GIMBAL_AXIS_ROLL : GIMBAL_AXIS_YAW;
+    *frame = (GimbalTraceFrame){
+        .axis = axis, .event = tx.valid ? TRACE_CAN_TX : TRACE_CAN_UNKNOWN,
+        .event_us = tx.start_us, .request_us = tx.request_us, .marker = tx.marker,
+        .id = tx.id, .dlc = tx.len,
+    };
+    for(unsigned i = 0; i < tx.len; ++i) frame->data[i] = tx.data[i];
+    return true;
+}
+
+static void trace_end(GimbalTraceBus* bus) {
+    DwtPeak peaks[DWT_PEAK_COUNT];
+    dwt_peaks_end(peaks);
+    CanTraceCounters tx = can1_trace_end();
+    *bus = (GimbalTraceBus){
+        .dropped = motor_execution_trace_end(), .available = tx.available,
+        .queued = tx.queued, .confirmed = tx.confirmed, .lost = tx.lost, .conflicts = tx.conflicts,
+        .can_rx = { peaks[DWT_CAN_RX].elapsed_us, peaks[DWT_CAN_RX].at_us },
+        .imu_dma = { peaks[DWT_IMU_DMA].elapsed_us, peaks[DWT_IMU_DMA].at_us },
+        .imu_mask = { peaks[DWT_IMU_MASK].elapsed_us, peaks[DWT_IMU_MASK].at_us },
+    };
+    BspCanHealth health;
+    if(can_get_health(&hfdcan1, &health) == STM32_HAL_CAN_OK) {
+        bus->fifo_free = health.tx_fifo_free_level;
+        bus->tx_errors = health.tx_error_count;
+        bus->rx_errors = health.rx_error_count;
+        bus->recoveries = health.recovery_count;
+    }
+}
 
 static void gimbal_read_irq_timing(GimbalIrqTiming* timing) {
     timing->can_rx_us = can1_rx_irq_peak_us();

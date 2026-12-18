@@ -177,7 +177,7 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
     gimbal_state.fault_axis = GIMBAL_AXIS_COUNT;
     gimbal_state.blocker = GIMBAL_CONTROL_IMU_INVALID;
     log_info("GIMBAL starting; keep still");
-    log_info("CONSOLE status | timing | trace on/dump | log on/off | raw on/off | help");
+    log_info("CONSOLE status | timing | trace on/ht/dump | log on/off | raw on/off | help");
     log_info("COORDINATES %s", config->control.coordinates_confirmed ? "CONFIRMED" : "PENDING");
     return GIMBAL_STATUS_OK;
 }
@@ -264,10 +264,12 @@ void gimbal_process(void) {
         gimbal_trace_record(now_us, after_control_us, &measurement, gimbal_state.motor, &gimbal_state.control,
                             GIMBAL_AXIS_YAW, tx == GIMBAL_TX_QUEUED ? TRACE_MIT_QUEUED : TRACE_MIT_BUSY, tx_position);
     }
+    gimbal_trace_collect(now_us, &measurement, gimbal_state.motor, &gimbal_state.control);
     gimbal_process_console();
     gimbal_write_telemetry(now_us);
     gimbal_trace_drain(after_control_us, gimbal_config.ops->write_console);
     uint32_t end_us = delay_now_us();
+    gimbal_trace_loop(begin_us, after_imu_us, now_us, after_control_us, end_us);
     gimbal_record_peak(&max_console_us, end_us - after_control_us);
     gimbal_record_peak(&gimbal_state.max_loop_us, end_us - begin_us);
 }
@@ -959,11 +961,15 @@ static void gimbal_handle_console_line(void) {
         gimbal_trace_start();
         log_info("TRACE recording");
     }
+    else if(strcmp(console_line, "trace ht") == 0) {
+        gimbal_trace_start_ht(gimbal_config.ops->trace, delay_now_us());
+        log_info("TRACE HT recording");
+    }
     else if(strcmp(console_line, "trace dump") == 0) {
         gimbal_trace_freeze();
     }
     else if(strcmp(console_line, "help") == 0) {
-        log_info("COMMANDS status | timing | trace on/dump | log on/off | raw on/off | help");
+        log_info("COMMANDS status | timing | trace on/ht/dump | log on/off | raw on/off | help");
         log_info("RUN auto; PA15 acknowledges fault");
     }
     else {

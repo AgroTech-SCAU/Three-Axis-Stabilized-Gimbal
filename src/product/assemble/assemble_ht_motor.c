@@ -8,6 +8,9 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
+
+// ! ========================= 变 量 声 明 ========================= ! //
 
 #define HT_PITCH_MOTOR_ID          2u
 #define HT_ROLL_MOTOR_ID           8u
@@ -23,6 +26,20 @@
 #define HT_TWO_PI                   6.28318530717958647692f
 #define HT_TEST_MOTOR_COUNT         2u
 
+#define HT_TRACE_DEPTH 16u
+
+static volatile bool trace_active;
+static GimbalTraceFrame trace_frames[HT_TRACE_DEPTH];
+static volatile uint32_t trace_in, trace_out, trace_dropped;
+static BspCanStatus last_submit;
+static GimbalTraceFrame query_frame;
+
+// ! ========================= 私 有 函 数 声 明 ========================= ! //
+
+static void ht_trace_begin(void);
+static void ht_trace_push(const GimbalTraceFrame* frame);
+static bool ht_trace_take(GimbalTraceFrame* frame);
+static uint32_t ht_trace_end(void);
 static bool ht_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len);
 static void ht_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
     const FDCAN_RxHeaderTypeDef* header,
@@ -102,7 +119,12 @@ const MotorExecutionHtBackend ht_execution_backend = {
     .clear_target = assemble_ht_motor_cancel_control,
     .set_released = assemble_ht_motor_set_released,
     .is_released = assemble_ht_motor_is_released,
+    .trace_begin = ht_trace_begin,
+    .trace_take = ht_trace_take,
+    .trace_end = ht_trace_end,
 };
+
+// ! ========================= 接 口 函 数 实 现 ========================= ! //
 
 SystemStatus assemble_ht_motor(void) {
     BusMotorConfig config = {
@@ -376,8 +398,20 @@ static void ht_query_next_ready_motor(uint32_t now_ms) {
 }
 
 static void ht_query_feedback(uint8_t idx, uint32_t now_ms) {
+    uint32_t due_ms = s_last_feedback_request_ms[idx] + HT_FEEDBACK_PERIOD_MS;
     s_last_feedback_request_ms[idx] = now_ms;
+    last_submit = STM32_HAL_CAN_TX_FAILED;
+    if(trace_active) {
+        query_frame = (GimbalTraceFrame){
+            .event = TRACE_HT_QUERY, .axis = idx == 0u ? GIMBAL_AXIS_PITCH : GIMBAL_AXIS_ROLL,
+            .event_us = delay_now_us(), .attempt_ms = now_ms, .due_ms = due_ms,
+        };
+    }
     BusMotorStatus status = ht_motor_request_feedback(s_ht_motor_ids[idx]);
+    if(trace_active) {
+        query_frame.result = last_submit;
+        ht_trace_push(&query_frame);
+    }
     if(status != MOTOR_STATUS_OK) {
         ht_log_can_diagnostic("feedback request", s_ht_motor_ids[idx], status, now_ms);
     }
@@ -508,7 +542,13 @@ bool assemble_ht_motor_set_target_speed(uint16_t id, float speed) {
 }
 
 static bool ht_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len) {
-    return can_send_classic(&hfdcan1, id, data, len) == STM32_HAL_CAN_OK;
+    if(trace_active && len <= sizeof(query_frame.data)) {
+        query_frame.id = id;
+        query_frame.dlc = len;
+        memcpy(query_frame.data, data, len);
+    }
+    last_submit = can_send_classic(&hfdcan1, id, data, len);
+    return last_submit == STM32_HAL_CAN_OK;
 }
 
 static void ht_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
@@ -526,11 +566,13 @@ static void ht_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
     }
 
     len = ht_motor_rx_length(header->DataLength);
+    uint32_t rx_us = trace_active ? delay_now_us() : 0u;
+    idx = HT_TEST_MOTOR_COUNT;
     if(len != 0u) {
         if(ht_motor_parse_feedback_frame(header->Identifier, data, len, &feedback) == MOTOR_STATUS_OK) {
             idx = ht_motor_index_by_id(feedback.id);
             if(idx < HT_TEST_MOTOR_COUNT) {
-                s_feedback_rx_us[idx] = delay_now_us();
+                s_feedback_rx_us[idx] = trace_active ? rx_us : delay_now_us();
                 s_last_feedback_seen_ms[idx] = HAL_GetTick();
                 s_raw_position[idx] = feedback.position;
                 feedback.position = ht_motor_wrap_one_turn(feedback.position);
@@ -541,6 +583,24 @@ static void ht_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
                 s_discovery_period_ms[idx] = HT_DISCOVERY_PERIOD_MS;
             }
         }
+    }
+    if(trace_active) {
+        bool parsed = idx < HT_TEST_MOTOR_COUNT;
+        if(!parsed) {
+            uint32_t source = (header->Identifier >> 8) & 0x7fu;
+            if(!source) source = header->Identifier & 0x7fu;
+            if(header->Identifier != source && header->Identifier != (source << 8)) return;
+            idx = ht_motor_index_by_id((uint16_t)source);
+            if(idx >= HT_TEST_MOTOR_COUNT) return;
+        }
+        bool status_frame = len == 8u && data[0] <= 0x11u;
+        GimbalTraceFrame rx = {
+            .event = parsed ? TRACE_HT_FEEDBACK : status_frame ? TRACE_HT_STATUS : TRACE_HT_OTHER,
+            .axis = idx == 0u ? GIMBAL_AXIS_PITCH : GIMBAL_AXIS_ROLL,
+            .id = header->Identifier, .event_us = rx_us, .dlc = len, .sequence = s_feedback_sequence[idx],
+        };
+        memcpy(rx.data, data, len);
+        ht_trace_push(&rx);
     }
 }
 
@@ -756,4 +816,45 @@ void assemble_ht_motor_cancel_control(uint16_t id) {
     float q; uint32_t key=__get_PRIMASK(); __disable_irq(); q=s_raw_position[i]; __set_PRIMASK(key);
     if(isfinite(q) && ht_motor_instance.set_pos_vel(id,q,s_control_speed[i])==MOTOR_STATUS_OK)
         s_control_active[i]=false;
+}
+
+// ! ========================= 私 有 函 数 实 现 ========================= ! //
+
+static void ht_trace_begin(void) {
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    trace_in = trace_out = trace_dropped = 0u;
+    trace_active = true;
+    __set_PRIMASK(key);
+}
+
+static void ht_trace_push(const GimbalTraceFrame* frame) {
+    /* 查询在前台，反馈在 CAN IRQ，两者共享固定长度的发布操作 */
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    if(trace_in - trace_out < HT_TRACE_DEPTH) {
+        trace_frames[trace_in % HT_TRACE_DEPTH] = *frame;
+        ++trace_in;
+    }
+    else {
+        ++trace_dropped;
+    }
+    __set_PRIMASK(key);
+}
+
+static bool ht_trace_take(GimbalTraceFrame* frame) {
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    bool available = trace_in != trace_out;
+    if(available) {
+        *frame = trace_frames[trace_out % HT_TRACE_DEPTH];
+        ++trace_out;
+    }
+    __set_PRIMASK(key);
+    return available;
+}
+
+static uint32_t ht_trace_end(void) {
+    trace_active = false;
+    return trace_dropped + (trace_in - trace_out);
 }

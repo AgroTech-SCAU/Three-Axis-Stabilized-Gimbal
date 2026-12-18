@@ -22,6 +22,9 @@ typedef struct {
     void (*clear_target)(uint16_t id); /**< 取消当前外部目标 */
     void (*set_released)(uint16_t id, bool released); /**< 请求释放或重新接管 */
     bool (*is_released)(uint16_t id); /**< 已提交停止并收到后续有效反馈 */
+    void (*trace_begin)(void); /**< 清空并开启查询与接收记录 */
+    bool (*trace_take)(GimbalTraceFrame* frame); /**< 复制一条查询或接收事件 */
+    uint32_t (*trace_end)(void); /**< 关闭并返回未消费事件丢失数 */
 } MotorExecutionHtBackend;
 
 typedef struct {
@@ -61,5 +64,12 @@ void motor_execution_clear_target(GimbalAxis axis);
 void motor_execution_set_released(GimbalAxis axis, bool released);
 /** @brief 查询后端是否确认释放 */
 bool motor_execution_is_released(GimbalAxis axis);
+
+/** @brief 前台启用高擎事件记录 */
+void motor_execution_trace_begin(void);
+/** @brief 前台非阻塞读取高擎查询或回包，已转换为云台轴号 */
+bool motor_execution_trace_take(GimbalTraceFrame* frame);
+/** @brief 前台关闭高擎采集并返回丢失数 */
+uint32_t motor_execution_trace_end(void);
 
 #endif

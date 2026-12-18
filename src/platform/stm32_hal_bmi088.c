@@ -43,6 +43,7 @@ static void bmi088_critical_exit(uint32_t key) {
     __DMB();
     if(--s_critical_depth == 0u) {
         uint32_t elapsed = DWT->CYCCNT - s_critical_start;
+        dwt_peak_note(DWT_IMU_MASK, elapsed);
         if(elapsed > s_irq_mask_peak_cycles) {
             s_irq_mask_peak_cycles = elapsed;
         }
@@ -93,6 +94,7 @@ void stm32_bmi088_spi_txrx_complete_callback(SPI_HandleTypeDef* hspi) {
     uint32_t start = DWT->CYCCNT;
     bmi088_spi_txrx_cplt_callback(hspi);
     uint32_t elapsed = DWT->CYCCNT - start;
+    dwt_peak_note(DWT_IMU_DMA, elapsed);
     if(elapsed > s_dma_irq_peak_cycles) {
         s_dma_irq_peak_cycles = elapsed;
     }

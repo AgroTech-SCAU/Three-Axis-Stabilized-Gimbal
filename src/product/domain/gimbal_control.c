@@ -138,6 +138,7 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         float alpha = dt / (tuning->goal_filter_s + dt);
         axis->filtered_goal += alpha * (goal - axis->filtered_goal);
         float step = tuning->max_speed * dt;
+        axis->rate_limited = fabsf(axis->filtered_goal - axis->command) > step;
         axis->command += gimbal_clamp(axis->filtered_goal - axis->command, -step, step);
         axis->command = gimbal_clamp(axis->command,
                                      fmaxf(lower, motor[i].position - tuning->max_correction),

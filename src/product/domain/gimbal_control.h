@@ -115,6 +115,7 @@ typedef struct {
     float target;
     float command;
     float filtered_goal;
+    bool rate_limited; /**< 本轮滤波目标与上次提交位置之差超过可用步长 */
     float error;
     float rate;
     uint32_t last_tick_us;      /**< 上一次按本轴周期检查到新 IMU 的时刻，用于识别调度停滞 */

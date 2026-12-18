@@ -2,48 +2,62 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 // ! ========================= 变 量 声 明 ========================= ! //
 
 #define TRACE_CAPACITY 512u
 #define TRACE_DRAIN_PERIOD_US 5000u
+#define TRACE_SUMMARY_LINES 6u
 
 typedef struct {
-    uint32_t ref_us;
-    uint32_t event_us;
-    uint32_t imu_us;
-    uint32_t imu_sequence;
-    uint32_t rx_us[GIMBAL_AXIS_COUNT];
-    uint32_t sequence[GIMBAL_AXIS_COUNT];
-    float measured;
-    float target;
-    float yaw_ff;
-    GimbalAxis axis;
-    GimbalTraceEvent event;
+    uint32_t ref_us, imu_us, imu_sequence;
+    uint32_t rx_us[GIMBAL_AXIS_COUNT], sequence[GIMBAL_AXIS_COUNT];
+    float measured, target, yaw_ff;
     bool aligned;
+    GimbalTraceFrame frame;
+    float error, gyro, velocity, filtered;
+    bool limited, observed;
 } TraceRow;
 
+typedef struct {
+    uint32_t queries, rejected, samples;
+    float gyro_peak, error_peak;
+    double gyro_squares, error_squares;
+} AxisStats;
+
+typedef struct {
+    const GimbalTraceOps* ops;
+    GimbalTraceBus bus;
+    GimbalTracePeak loop, gap, imu_end, motor_bus, control, console;
+    AxisStats axis[GIMBAL_AXIS_COUNT];
+    uint32_t start, end, previous_begin, last_sequence;
+    bool has_begin, has_sample;
+} TraceWindow;
+
 static TraceRow rows[TRACE_CAPACITY];
-static unsigned head;
-static unsigned count;
-static unsigned cursor;
-static unsigned remaining;
-static uint32_t overwritten;
-static uint32_t last_drain_us;
-static bool recording;
-static bool draining;
-static bool header_pending;
+static TraceWindow window;
+static unsigned head, count, cursor, remaining, summary;
+static uint32_t overwritten, last_drain_us;
+static bool recording, draining, header_pending, ht_mode;
 
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
 static long trace_microradians(float radians);
+static void trace_stop(void);
+static void trace_peak(GimbalTracePeak* peak, uint32_t elapsed, uint32_t at);
+static void trace_save(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
+                       const GimbalControl* control, const GimbalTraceFrame* frame, float target);
+static int format_summary(char* text, size_t size);
+static int format_row(char* text, size_t size, const TraceRow* row);
 
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
 
 void gimbal_trace_reset(void) {
-    head = count = cursor = remaining = 0u;
+    trace_stop();
+    head = count = cursor = remaining = summary = 0u;
     overwritten = last_drain_us = 0u;
-    recording = draining = header_pending = false;
+    recording = draining = header_pending = ht_mode = false;
 }
 
 void gimbal_trace_start(void) {
@@ -51,12 +65,120 @@ void gimbal_trace_start(void) {
     recording = true;
 }
 
-void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
-                         const GimbalControl* control, GimbalAxis axis, GimbalTraceEvent event, float target) {
-    if(!recording) return;
+void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us) {
+    gimbal_trace_start();
+    ht_mode = true;
+    window = (TraceWindow){ .ops = ops, .start = now_us, .end = now_us };
+    if(ops) ops->begin();
+}
+
+void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasurement* measurement,
+                         const GimbalMotorFeedback* motors, const GimbalControl* control,
+                         GimbalAxis axis, GimbalTraceEvent event, float target) {
+    if(!recording || (ht_mode && axis == GIMBAL_AXIS_YAW)) return;
+    GimbalTraceFrame frame = { .event_us = event_us, .axis = axis, .event = event };
+    trace_save(ref_us, measurement, motors, control, &frame, target);
+}
+
+void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
+                          const GimbalControl* control) {
+    if(!recording || !ht_mode) return;
+    window.end = ref_us;
+    if(control->running && measurement->valid && (!window.has_sample || window.last_sequence != measurement->sequence)) {
+        const float angle[] = { measurement->yaw, measurement->roll, measurement->pitch };
+        const unsigned gyro_index[] = { 2u, 0u, 1u };
+        window.last_sequence = measurement->sequence;
+        window.has_sample = true;
+        for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+            AxisStats* stats = &window.axis[i];
+            float error = remainderf(control->axis[i].target - angle[i], 6.28318530718f);
+            float gyro = measurement->gyro[gyro_index[i]];
+            stats->gyro_peak = fmaxf(stats->gyro_peak, fabsf(gyro));
+            stats->error_peak = fmaxf(stats->error_peak, fabsf(error));
+            stats->gyro_squares += (double)gyro * gyro;
+            stats->error_squares += (double)error * error;
+            ++stats->samples;
+        }
+    }
+
+    if(!window.ops) return;
+    for(unsigned i = 0; i < 24u; ++i) {
+        GimbalTraceFrame frame;
+        if(!window.ops->take(&frame)) break;
+        if(frame.event == TRACE_HT_QUERY) {
+            ++window.axis[frame.axis].queries;
+            if(frame.result) ++window.axis[frame.axis].rejected;
+        }
+        trace_save(ref_us, measurement, motors, control, &frame, control->axis[frame.axis].command);
+    }
+}
+
+void gimbal_trace_loop(uint32_t begin, uint32_t imu_end, uint32_t bus, uint32_t control, uint32_t end) {
+    if(!recording || !ht_mode || (!window.has_begin && (int32_t)(begin - window.start) < 0)) return;
+    if(window.has_begin) trace_peak(&window.gap, begin - window.previous_begin, begin);
+    window.has_begin = true;
+    window.previous_begin = begin;
+    window.end = end;
+    trace_peak(&window.loop, end - begin, end);
+    trace_peak(&window.imu_end, imu_end - begin, imu_end);
+    trace_peak(&window.motor_bus, bus - imu_end, bus);
+    trace_peak(&window.control, control - bus, control);
+    trace_peak(&window.console, end - control, end);
+}
+
+void gimbal_trace_freeze(void) {
+    trace_stop();
+    cursor = (head + TRACE_CAPACITY - count) % TRACE_CAPACITY;
+    remaining = count;
+    summary = 0u;
+    header_pending = draining = true;
+}
+
+void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_t)) {
+    if(!draining || (uint32_t)(now_us - last_drain_us) < TRACE_DRAIN_PERIOD_US) return;
+    last_drain_us = now_us;
+    char line[448];
+    int length;
+    if(header_pending) {
+        length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu\r\n"
+            "%s,event_us,ref_us,event,axis,imu_seq,imu_us,y_seq,y_us,r_seq,r_us,p_seq,p_us,q_urad,target_urad,ff_urad,aligned%s\r\n",
+            count, (unsigned long)overwritten, ht_mode ? "ht" : "trace",
+            ht_mode ? ",error_urad,gyro_urads,vel_urads,filtered_urad,limited,observed,due_ms,attempt_ms,result,rx_seq,request_us,marker,id,dlc,data" : "");
+        if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) header_pending = false;
+    }
+    else if(ht_mode && summary < TRACE_SUMMARY_LINES) {
+        length = format_summary(line, sizeof(line));
+        if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) ++summary;
+    }
+    else if(remaining != 0u) {
+        length = format_row(line, sizeof(line), &rows[cursor]);
+        if(length <= 0 || (size_t)length >= sizeof(line) || !write_line(line, (uint32_t)length)) return;
+        cursor = (cursor + 1u) % TRACE_CAPACITY;
+        --remaining;
+    }
+    else {
+        static const char end[] = "TRACE end\r\n";
+        if(write_line(end, sizeof(end) - 1u)) draining = false;
+    }
+}
+
+// ! ========================= 私 有 函 数 实 现 ========================= ! //
+
+static void trace_stop(void) {
+    if(recording && ht_mode && window.ops) window.ops->end(&window.bus);
+    recording = false;
+}
+
+static void trace_peak(GimbalTracePeak* peak, uint32_t elapsed, uint32_t at) {
+    if(elapsed > peak->elapsed_us) *peak = (GimbalTracePeak){ elapsed, at };
+}
+
+static void trace_save(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
+                       const GimbalControl* control, const GimbalTraceFrame* frame, float target) {
     TraceRow* row = &rows[head];
+    GimbalAxis axis = frame->axis;
+    row->frame = *frame;
     row->ref_us = ref_us;
-    row->event_us = event_us;
     row->imu_us = measurement->timestamp_us;
     row->imu_sequence = measurement->sequence;
     for(unsigned i = 0u; i < GIMBAL_AXIS_COUNT; ++i) {
@@ -67,56 +189,74 @@ void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasure
     row->target = target;
     row->yaw_ff = control->yaw_ff_position;
     row->aligned = control->kinematics.velocity_aligned;
-    row->axis = axis;
-    row->event = event;
+    if(ht_mode) {
+        row->error = control->axis[axis].error;
+        row->gyro = measurement->gyro[axis == GIMBAL_AXIS_YAW ? 2u : axis - 1u];
+        row->velocity = motors[axis].velocity_valid ? motors[axis].velocity : NAN;
+        row->filtered = control->axis[axis].filtered_goal;
+        row->limited = control->axis[axis].rate_limited;
+        row->observed = control->yaw_observation_valid;
+    }
     head = (head + 1u) % TRACE_CAPACITY;
     if(count < TRACE_CAPACITY) ++count;
     else ++overwritten;
 }
 
-void gimbal_trace_freeze(void) {
-    recording = false;
-    cursor = (head + TRACE_CAPACITY - count) % TRACE_CAPACITY;
-    remaining = count;
-    header_pending = draining = true;
-}
-
-void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_t)) {
-    if(!draining || (uint32_t)(now_us - last_drain_us) < TRACE_DRAIN_PERIOD_US) return;
-    last_drain_us = now_us;
-    char line[240];
-    int length;
-    if(header_pending) {
-        length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu\r\n"
-            "trace,event_us,ref_us,event,axis,imu_seq,imu_us,y_seq,y_us,r_seq,r_us,p_seq,p_us,q_urad,target_urad,ff_urad,aligned\r\n",
-            count, (unsigned long)overwritten);
-    }
-    else if(remaining != 0u) {
-        const TraceRow* r = &rows[cursor];
-        length = snprintf(line, sizeof(line), "trace,%lu,%lu,%u,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%ld,%ld,%ld,%u\r\n",
-            (unsigned long)r->event_us, (unsigned long)r->ref_us, (unsigned)r->event, (unsigned)r->axis,
-            (unsigned long)r->imu_sequence, (unsigned long)r->imu_us,
-            (unsigned long)r->sequence[0], (unsigned long)r->rx_us[0],
-            (unsigned long)r->sequence[1], (unsigned long)r->rx_us[1],
-            (unsigned long)r->sequence[2], (unsigned long)r->rx_us[2],
-            trace_microradians(r->measured), trace_microradians(r->target),
-            trace_microradians(r->yaw_ff), (unsigned)r->aligned);
-    }
-    else {
-        static const char end[] = "TRACE end\r\n";
-        if(write_line(end, sizeof(end) - 1u)) draining = false;
-        return;
-    }
-    if(length <= 0 || (size_t)length >= sizeof(line) || !write_line(line, (uint32_t)length)) return;
-    if(header_pending) header_pending = false;
-    else {
-        cursor = (cursor + 1u) % TRACE_CAPACITY;
-        --remaining;
-    }
-}
-
-// ! ========================= 私 有 函 数 实 现 ========================= ! //
-
 static long trace_microradians(float radians) {
     return isfinite(radians) && fabsf(radians) <= 2147.0f ? (long)(radians * 1.0e6f) : INT32_MIN;
+}
+
+static int format_row(char* text, size_t size, const TraceRow* r) {
+    const GimbalTraceFrame* f = &r->frame;
+    int n = snprintf(text, size, "%s,%lu,%lu,%u,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%ld,%ld,%ld,%u",
+        ht_mode ? "ht" : "trace", (unsigned long)f->event_us, (unsigned long)r->ref_us,
+        (unsigned)f->event, (unsigned)f->axis, (unsigned long)r->imu_sequence, (unsigned long)r->imu_us,
+        (unsigned long)r->sequence[0], (unsigned long)r->rx_us[0],
+        (unsigned long)r->sequence[1], (unsigned long)r->rx_us[1],
+        (unsigned long)r->sequence[2], (unsigned long)r->rx_us[2],
+        trace_microradians(r->measured), trace_microradians(r->target),
+        trace_microradians(r->yaw_ff), (unsigned)r->aligned);
+    if(n <= 0 || (size_t)n >= size) return -1;
+    if(!ht_mode) return n + snprintf(text + n, size - n, "\r\n");
+    const uint8_t* d = f->data;
+    return n + snprintf(text + n, size - n,
+        ",%ld,%ld,%ld,%ld,%u,%u,%lu,%lu,%u,%lu,%lu,%u,%lX,%u,%02X%02X%02X%02X%02X%02X%02X%02X\r\n",
+        trace_microradians(r->error), trace_microradians(r->gyro), trace_microradians(r->velocity),
+        trace_microradians(r->filtered), (unsigned)r->limited, (unsigned)r->observed,
+        (unsigned long)f->due_ms, (unsigned long)f->attempt_ms, f->result, (unsigned long)f->sequence,
+        (unsigned long)f->request_us, f->marker, (unsigned long)f->id, f->dlc,
+        d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
+}
+
+static int format_summary(char* text, size_t size) {
+    const GimbalTraceBus* bus = &window.bus;
+    if(summary == 0u) {
+        return snprintf(text, size, "HT bus start_us=%lu end_us=%lu stamps=%u queued=%lu confirmed=%lu "
+                        "loss_events=%lu conflicts=%lu dropped=%lu free=%lu tec=%lu rec=%lu recoveries=%lu\r\n",
+                        (unsigned long)window.start, (unsigned long)window.end, (unsigned)bus->available,
+                        (unsigned long)bus->queued, (unsigned long)bus->confirmed, (unsigned long)bus->lost,
+                        (unsigned long)bus->conflicts, (unsigned long)bus->dropped, (unsigned long)bus->fifo_free,
+                        (unsigned long)bus->tx_errors, (unsigned long)bus->rx_errors, (unsigned long)bus->recoveries);
+    }
+#define PEAK_ARGS(p) (unsigned long)(p).elapsed_us, (unsigned long)(p).at_us
+    if(summary == 1u) {
+        return snprintf(text, size, "HT peak_us loop=%lu@%lu gap=%lu@%lu imu=%lu@%lu bus=%lu@%lu "
+                        "control_tx=%lu@%lu console=%lu@%lu\r\n", PEAK_ARGS(window.loop),
+                        PEAK_ARGS(window.gap), PEAK_ARGS(window.imu_end), PEAK_ARGS(window.motor_bus),
+                        PEAK_ARGS(window.control), PEAK_ARGS(window.console));
+    }
+    if(summary == 2u) {
+        return snprintf(text, size, "HT irq_us can_rx=%lu@%lu imu_dma=%lu@%lu mask=%lu@%lu\r\n",
+                        PEAK_ARGS(bus->can_rx), PEAK_ARGS(bus->imu_dma), PEAK_ARGS(bus->imu_mask));
+    }
+#undef PEAK_ARGS
+    unsigned axis = summary - 3u;
+    const AxisStats* a = &window.axis[axis];
+    return snprintf(text, size, "HT axis=%u queries=%lu rejected=%lu samples=%lu gyro_peak_urads=%ld "
+                    "gyro_rms_urads=%ld error_peak_urad=%ld error_rms_urad=%ld\r\n", axis,
+                    (unsigned long)a->queries, (unsigned long)a->rejected, (unsigned long)a->samples,
+                    trace_microradians(a->gyro_peak),
+                    trace_microradians(a->samples ? sqrtf((float)(a->gyro_squares / a->samples)) : NAN),
+                    trace_microradians(a->error_peak),
+                    trace_microradians(a->samples ? sqrtf((float)(a->error_squares / a->samples)) : NAN));
 }

@@ -10,7 +10,46 @@ typedef enum {
     TRACE_TARGET_REJECTED,
     TRACE_MIT_QUEUED,
     TRACE_MIT_BUSY,
+    TRACE_HT_QUERY,
+    TRACE_HT_FEEDBACK,
+    TRACE_HT_STATUS,
+    TRACE_HT_OTHER,
+    TRACE_CAN_TX,
+    TRACE_CAN_UNKNOWN,
 } GimbalTraceEvent;
+
+typedef struct {
+    GimbalTraceEvent event;
+    GimbalAxis axis;
+    uint32_t event_us;   /**< DWT 尝试或接收时刻，硬件事件为换算后的帧起点 */
+    uint32_t request_us; /**< 硬件事件关联的发送请求时刻 */
+    uint32_t due_ms;
+    uint32_t attempt_ms;
+    uint32_t sequence;
+    uint32_t id;
+    uint8_t data[8];
+    uint8_t dlc;
+    uint8_t marker;
+    uint8_t result;      /**< 查询为平台返回值，0 表示成功入队 */
+} GimbalTraceFrame;
+
+typedef struct {
+    uint32_t elapsed_us;
+    uint32_t at_us;
+} GimbalTracePeak;
+
+typedef struct {
+    GimbalTracePeak can_rx, imu_dma, imu_mask;
+    uint32_t dropped, queued, confirmed, lost, conflicts;
+    uint32_t fifo_free, tx_errors, rx_errors, recoveries;
+    bool available;
+} GimbalTraceBus;
+
+typedef struct {
+    void (*begin)(void); /**< 前台开启电机与总线诊断窗口 */
+    bool (*take)(GimbalTraceFrame* frame); /**< 前台非阻塞复制下一条记录，空时返回 false */
+    void (*end)(GimbalTraceBus* bus); /**< 停采并交付本次窗口统计 */
+} GimbalTraceOps;
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //
 
@@ -18,6 +57,13 @@ typedef enum {
 void gimbal_trace_reset(void);
 /** @brief 前台开始一轮新的环形采集，覆盖旧记录 */
 void gimbal_trace_start(void);
+/** @brief 开启高擎专用窗口，ops 在整个窗口内有效 */
+void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us);
+/** @brief 在一轮控制结束后消费总线快照，按 IMU 序号累计运行期统计 */
+void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
+                          const GimbalControl* control);
+/** @brief 前台在本轮结束时更新各分段耗时峰值，所有时刻均为同一微秒计数 */
+void gimbal_trace_loop(uint32_t begin, uint32_t imu_end, uint32_t bus, uint32_t control, uint32_t end);
 /** @brief 前台保存一次提交及其输入快照，单位为 MCU 时钟 us 和 rad，不做外部 I/O */
 void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                          const GimbalControl* control, GimbalAxis axis, GimbalTraceEvent event, float target);

@@ -7,6 +7,7 @@
 
 #include "attitude.h"
 #include "gimbal_control.h"
+#include "gimbal_trace.h"
 
 // ! ========================= 接 口 变 量 / Typedef 声 明 ========================= ! //
 
@@ -101,6 +102,7 @@ typedef struct {
     GimbalTxResult (*submit_due_targets)(float* position_rad);
     /** @brief 可选，前台读取板级 CAN 接收、IMU 完成回调及采集临界区累计峰值，单位 us */
     void (*read_irq_timing)(GimbalIrqTiming* timing);
+    const GimbalTraceOps* trace; /**< 可选，前台高擎时序观测接口，生命周期与装配一致 */
 } GimbalPortOps;
 
 typedef struct {

@@ -1,6 +1,7 @@
 #include "stm32_hal_can.h"
 
 #include "stm32_hal_dwt.h"
+#include "stm32_hal_can_trace.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -163,6 +164,7 @@ BspCanStatus can_start(FDCAN_HandleTypeDef* hcan) {
         hcan->Init.AutoRetransmission = DISABLE;
         SET_BIT(hcan->Instance->CCCR, FDCAN_CCCR_CCE);
         SET_BIT(hcan->Instance->CCCR, FDCAN_CCCR_DAR);
+        can1_trace_init();
     }
 
     {
@@ -283,7 +285,10 @@ static BspCanStatus can_send_with_format(FDCAN_HandleTypeDef* hcan,
         return STM32_HAL_CAN_TX_MAILBOX_TIMEOUT;
     }
 
-    if(HAL_FDCAN_AddMessageToTxFifoQ(hcan, &tx_header, (uint8_t*)data) != HAL_OK) {
+    HAL_StatusTypeDef result = hcan == &hfdcan1 && fd_format == FDCAN_CLASSIC_CAN
+                                   ? can1_trace_submit(&tx_header, data, len)
+                                   : HAL_FDCAN_AddMessageToTxFifoQ(hcan, &tx_header, (uint8_t*)data);
+    if(result != HAL_OK) {
         can_record_tx_result(hcan, STM32_HAL_CAN_TX_FAILED);
         return STM32_HAL_CAN_TX_FAILED;
     }
@@ -516,6 +521,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef* hfdcan, uint32_t rx_fifo0_it
         ++frame_count;
     }
     uint32_t elapsed = DWT->CYCCNT - start;
+    if(hfdcan == &hfdcan1) dwt_peak_note(DWT_CAN_RX, elapsed);
     if(hfdcan == &hfdcan1 && elapsed > s_can1_rx_irq_peak_cycles) {
         s_can1_rx_irq_peak_cycles = elapsed;
     }
@@ -747,6 +753,7 @@ static BspCanStatus can_begin_busoff_recovery(FDCAN_HandleTypeDef* hcan,
 
     /* Drop stale motor commands before the controller is allowed back online */
     can_abort_pending_tx(hcan);
+    if(hcan == &hfdcan1) can1_trace_invalidate();
     can_snapshot_recovery_cause(runtime, health, now_ms, true);
 
     /*
@@ -772,6 +779,7 @@ static BspCanStatus can_begin_tx_quiet_recovery(FDCAN_HandleTypeDef* hcan,
      * from monopolising all TX slots while the physical bus is unhealthy
      */
     can_abort_pending_tx(hcan);
+    if(hcan == &hfdcan1) can1_trace_invalidate();
     can_snapshot_recovery_cause(runtime, health, now_ms, false);
     return STM32_HAL_CAN_OK;
 }
