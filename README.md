@@ -42,7 +42,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 
 当前源码中，绿灯要求达妙回报失能状态，两台高擎各自的首次 STOP 经发送控制器确认发出后再取得本轴有效反馈，取消或发送结果不明时需要重试
 
-高擎反馈没有独立的失能确认位，绿灯不能替代实机检查，已烧录的 R6 存在 STOP 被取消后仍可亮绿灯的问题，R7 的修复、R8 的退出观测和 R9 的周期摘要优化尚未上板，详见[执行层实测](执行层实测.md)
+高擎反馈没有独立的失能确认位，绿灯不能替代实机检查，已烧录的 R6 存在 STOP 被取消后仍可亮绿灯的问题，R7 的修复、R8 的退出观测、R9 的周期摘要优化和 R10 的长时观测尚未上板，详见[执行层实测](执行层实测.md)
 
 ## 切换
 
@@ -91,6 +91,7 @@ USART1 使用 921600 baud、8N1，命令以 LF 或 CRLF 结束
 | `trace ht` | 采集高擎查询和目标提交、三轴原始回包、共享总线发送与取消事件，使用 `trace dump` 冻结和导出 |
 | `trace cancel` | 使用同一缓冲等待首次硬件取消，收集相邻事件后自动停采，仅收到 `trace dump` 才导出 |
 | `trace release` | 在 RUN 期间等待 PA15 请求退出，覆盖停止和维护重发，`trace dump` 读取，不切换模式 |
+| `trace yaw` | R10 按约 100 ms 汇总 YAW 外环，在线输出 `yaw_live`，`trace dump` 冻结并读取最近 512 段，不切换模式 |
 | `trace vib` | 按 IMU 序号记录最近 1024 组三轴校正角速度、反馈和外环指令，由 `trace dump` 冻结和导出 |
 | `trace on` / `trace dump` | 开始记录最近 512 个控制提交和周期 MIT 发送事件，冻结记录后按时间顺序导出 CSV |
 | `log on` / `log off` | 开关 1 Hz 摘要 |
@@ -236,6 +237,24 @@ python -B tools/analyze_vibration.py vibration.log --ht-period-ms 10 --report vi
 `matched` 只统计时间容差内两边都唯一的匹配，`ambiguous` 单列多解，`cancelled[].same_payload` 只列相同帧的时间关系，后来出现的同内容帧不能反证原请求发出，`release.wire` 与 `release.board` 分列两侧记录
 
 `--ht-period-ms` 按原镜像选 10 或 20，额外输出 `command_cycles`，只将外环指令变化当作分段时标，说明和限制见[方向对照](执行层实测.md#指令方向与角速度)
+
+### R10 长时观测
+
+`trace yaw` 默认关闭，与其他采集模式互斥，仅在外环生成 YAW 目标时累计，支持在手动状态预先开启，切换到手动后结束当前段，下一次接管会开新段，切换其他采集模式会覆盖本轮记录
+
+- 每段从首个尝试开始，收集 100 ms 内的尝试，实际首末时刻见 `first_us` 和 `last_us`，退出或冻结时保留不足一段的尾部，空闲时不虚构数据
+- `attempts`、`rejected`、`limited` 为外环提交尝试、缓存拒绝和步长限制次数，`imu_age_us`、`motor_age_us` 为该段最大的 IMU 与 YAW 反馈年龄，均按控制快照计时
+- `q`、`e`、`goal`、`cmd` 分别为编码器、航向误差、步长限制前的滤波目标和提交候选位置的最小及最大值，`roll_peak` 与 `pitch_peak` 是另外两轴编码器的绝对峰值，均为 µrad
+- `rate_peak` 是航向角速度的绝对峰值，单位 µrad/s，`j00_min` 为几何映射中 YAW 对角元的最小值乘一百万，所有范围都包含被拒的尝试，不能替代总线实发记录
+- 在线只发最新完成段，串口忙时可能跳段，重读行前缀为 `yaw`，关闭电源后只能使用外部设备已经保存的记录，不能为保数据推迟断电
+
+[长时记录汇总](tools/summarize_yaw.py)按 `index` 合并同一次采集内的在线与重读行，出现重启、冲突或截断时拒绝合并，分段时标为主控微秒，`from_first_us` 从第一条可用记录算起，不代表实际开始晃动的时刻
+
+```powershell
+python -B tools/summarize_yaw.py controller.log --report controller.json --timeline controller.csv
+```
+
+检查 `missing_before` 和 `gap_us` 后再比较各段，长间隔可能包括手动状态和等待，应结合模式记录判读，不能跨缺口算频率或把末行当作停止事件
 
 ### 停止扰动后的 YAW 分析
 
