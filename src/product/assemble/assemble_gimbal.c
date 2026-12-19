@@ -21,6 +21,10 @@
 /* 1 Mbit/s 台架查询帧起点至回包出 FIFO 实测峰值 597 us */
 #define MOTOR_REPLY_GAP_US 650u
 static uint32_t last_motor_tx_us;
+/* 10 ms 台架的达妙正常回包约 245 us，高擎还要在收到反馈后提交位置 */
+#define DM_REPLY_GAP_US 350u
+static uint32_t periodic_tx_us;
+static bool periodic_is_yaw, periodic_pending;
 
 static volatile bool trace_active;
 static GimbalTraceFrame trace_frames[MOTOR_TRACE_DEPTH];
@@ -81,6 +85,20 @@ void assemble_motor_tx_note(void) {
 
 bool assemble_motor_slot_ready(void) {
     return delay_now_us() - last_motor_tx_us >= MOTOR_REPLY_GAP_US;
+}
+
+bool assemble_periodic_slot_ready(GimbalAxis axis) {
+    if(!periodic_pending || periodic_is_yaw == (axis == GIMBAL_AXIS_YAW)) return true;
+    uint32_t gap = periodic_is_yaw ? DM_REPLY_GAP_US : MOTOR_REPLY_GAP_US;
+    if(delay_now_us() - periodic_tx_us < gap) return false;
+    periodic_pending = false;
+    return true;
+}
+
+void assemble_periodic_tx_note(GimbalAxis axis) {
+    periodic_tx_us = last_motor_tx_us;
+    periodic_is_yaw = axis == GIMBAL_AXIS_YAW;
+    periodic_pending = true;
 }
 
 bool assemble_trace_active(void) {

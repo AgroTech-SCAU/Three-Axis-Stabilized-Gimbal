@@ -405,6 +405,8 @@ GimbalTxResult assemble_dm_motor_submit_due_target(float* position_rad) {
     uint32_t now_us = delay_now_us();
     uint32_t interval = s_target_tx_retry ? DM_TARGET_TX_RETRY_US : DM_TARGET_TX_PERIOD_US;
     if(now_us - s_last_target_attempt_us < interval) return GIMBAL_TX_IDLE;
+    /* 此轮让出总线不推进时钟，不占用发送失败的重试机会 */
+    if(!assemble_periodic_slot_ready(GIMBAL_AXIS_YAW)) return GIMBAL_TX_IDLE;
 
     *position_rad = s_target_position;
     if(s_external_target_active && s_last_sent_target_valid) {
@@ -419,6 +421,7 @@ GimbalTxResult assemble_dm_motor_submit_due_target(float* position_rad) {
         dm_log_can_diagnostic("target resend");
         return GIMBAL_TX_BUSY;
     }
+    assemble_periodic_tx_note(GIMBAL_AXIS_YAW);
     dm_record_target_sent(*position_rad, now_us);
     return GIMBAL_TX_QUEUED;
 }

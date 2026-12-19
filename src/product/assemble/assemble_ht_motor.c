@@ -578,11 +578,16 @@ static bool ht_ready_queries_can_alternate(void) {
 static void ht_query_next_ready_motor(uint32_t now_ms) {
     HtQueryRequest request;
     if(!ht_query_select(&s_schedule, now_ms, &request)) return;
+    GimbalAxis axis = request.index == 0u ? GIMBAL_AXIS_PITCH : GIMBAL_AXIS_ROLL;
+    if(!assemble_periodic_slot_ready(axis)) return;
 
     uint32_t attempt_ms = HAL_GetTick();
     BspCanStatus status = ht_query_feedback(request.index, attempt_ms, request.due_ms);
     HtQueryResult result = HT_QUERY_FAILED;
-    if(status == STM32_HAL_CAN_OK) result = HT_QUERY_QUEUED;
+    if(status == STM32_HAL_CAN_OK) {
+        result = HT_QUERY_QUEUED;
+        assemble_periodic_tx_note(axis);
+    }
     else if(status == STM32_HAL_CAN_TX_MAILBOX_TIMEOUT) result = HT_QUERY_QUEUE_FULL;
     ht_query_complete(&s_schedule, &request, result, attempt_ms, HAL_GetTick());
 }
