@@ -294,7 +294,10 @@ python -B tools/analyze_tilt.py capture.log --report tilt.json --timeline tilt.c
 - `error_urad` 为持有姿态减实测姿态的有符号误差，`rate_urads` 为外环使用的欧拉角速度，`q_urad`、`v_urads` 为关节位置与驱动器回报速度，`encoder_dps` 仅用同轴连续序号的位置差与接收时差计算
 - `filtered_urad` 为限步前的滤波目标，`base_urad` 为限速起点，`cmd_urad` 为本次提交候选，单位均为 µrad，`limited` 为步长限制标志，`accepted` 为本次软件提交结果，`previous_cancelled` 为前次位置帧已确认取消，同一取消可能跨多次拒绝
 - `limited_accepted` 统计软件已接受且受步长限制的次数，`peak_abs_base_minus_q_deg` 只说明限速起点与实测关节角的最大差值，软件接受与硬件发送、驱动器实际运动分别核对
-- 可选 `--base-stop-us` 必须来自独立记录并已对齐到主控微秒时钟，仅按 `imu_us` 选取停后样本，`first_opposite_imu_us` 为相对首个停后误差首次异号的样本时标，`peak_opposite_abs_error_deg` 为后续异号样本的最大绝对值，首样本为零或没有异号时返回 `null`
+- 时间线的 `step_deg`、`filtered_minus_cmd_deg` 和 `cmd_minus_q_deg` 分别为候选减起点、滤波目标减候选、候选减编码器，单位为度，拒绝行仍是候选值
+- `limited_ratio` 为受限且已接受的次数除以接受次数，未接受任何目标时为 `null`，`longest_limited_run` 取同向连续限步拍数最多的首段，列出方向、首末控制时标及其间隔，单拍间隔为零，换向、零步长、未受限、拒绝、前帧取消或反馈序号不连续均断开计数
+- 可选 `--base-stop-us` 必须来自独立记录并已对齐到主控微秒时钟，按 `imu_us` 区分 `before_stop` 和 `after_stop`，等于停止时标的样本归入停后，两段各自计算限步占比和最长连续限步，不按发送时间划分
+- `first_opposite_imu_us` 为相对首个停后误差首次异号的样本时标，`peak_opposite_abs_error_deg` 为后续异号样本的最大绝对值，首样本为零或没有异号时返回 `null`
 - 误差反号可能含噪声或后续新扰动，判断到位超调前需确认只有一次停止、样本覆盖完整且无后续输入，未提供停止时标不计算停后指标
 
 ## 结构

@@ -50,15 +50,40 @@ def read_samples(path):
     return rows, overwritten
 
 
+def step_summary(points):
+    # 同一轴按控制拍计数，不将软件提交当作硬件发送确认
+    accepted = limited = run = 0
+    first = previous = longest = None
+    for p in points:
+        if p["accepted"]:
+            accepted += 1
+            limited += p["limited"]
+        if not (p["accepted"] and p["limited"] and p["step_deg"]):
+            run = 0
+            continue
+        if (not run or p["previous_cancelled"] or delta(p["rx_seq"], previous["rx_seq"]) != 1
+                or p["step_deg"] * previous["step_deg"] < 0):
+            first = p
+            run = 0
+        previous = p
+        run += 1
+        if longest is None or run > longest["count"]:
+            longest = {"count": run, "direction": 1 if p["step_deg"] > 0 else -1,
+                       "first_ref_us": first["ref_us"], "last_ref_us": p["ref_us"],
+                       "span_us": p["t_us"] - first["t_us"]}
+    return {"attempts": len(points), "accepted": accepted, "limited_accepted": limited,
+            "limited_ratio": limited / accepted if accepted else None,
+            "longest_limited_run": longest}
+
+
 def summarize(points):
     if not points:
-        return {"attempts": 0}
+        return step_summary(points)
     accepted = [p for p in points if p["accepted"]]
     speeds = [abs(p["encoder_dps"]) for p in points if p["encoder_dps"] is not None]
     return {
-        "attempts": len(points),
+        **step_summary(points),
         "rejected": len(points) - len(accepted),
-        "limited_accepted": sum(p["limited"] for p in accepted),
         "previous_cancelled_rows": sum(p["previous_cancelled"] for p in points),
         "max_gap_us": max((b["t_us"] - a["t_us"] for a, b in zip(points, points[1:])), default=None),
         "peak_abs_error_deg": max(abs(p["error_deg"]) for p in points),
@@ -74,10 +99,10 @@ def after_stop(points):
     # 只按同一时钟域的姿态采样时标切分，关节反馈时标单列
     tail = [p for p in points if p["imu_from_stop_us"] >= 0]
     if not tail:
-        return {"attempts": 0}
+        return step_summary(tail)
     initial = tail[0]["error_deg"]
     opposite = [p for p in tail if p["error_deg"] * initial < 0]
-    return {"attempts": len(tail), "first_error_deg": initial,
+    return {**step_summary(tail), "first_error_deg": initial,
             "first_opposite_imu_us": opposite[0]["imu_us"] if opposite else None,
             "peak_opposite_abs_error_deg": max((abs(p["error_deg"]) for p in opposite), default=None)}
 
@@ -114,6 +139,9 @@ def analyze(path, base_stop_us=None, timeline=None):
             "filtered_deg": degrees(r["filtered_urad"]), "base_deg": degrees(r["base_urad"]),
             "cmd_deg": degrees(r["cmd_urad"]), "accepted": r["accepted"],
             "limited": r["limited"], "previous_cancelled": r["previous_cancelled"],
+            "step_deg": degrees(r["cmd_urad"] - r["base_urad"]),
+            "filtered_minus_cmd_deg": degrees(r["filtered_urad"] - r["cmd_urad"]),
+            "cmd_minus_q_deg": degrees(r["cmd_urad"] - r["q_urad"]),
         })
     report = {"source": path.name, "overwritten": overwritten, "first_us": start, "last_us": stop,
               "base_stop_us": base_stop_us, "axes": {}}
@@ -121,6 +149,8 @@ def analyze(path, base_stop_us=None, timeline=None):
         subset = [p for p in points if p["axis"] == axis]
         report["axes"][axis] = summarize(subset)
         if base_stop_us is not None:
+            before = [p for p in subset if p["imu_from_stop_us"] < 0]
+            report["axes"][axis]["before_stop"] = step_summary(before)
             report["axes"][axis]["after_stop"] = after_stop(subset)
     if timeline:
         if timeline.resolve() == path.resolve():
