@@ -22,7 +22,8 @@ typedef struct {
 } TraceRow;
 
 typedef struct {
-    uint32_t queries, rejected, samples;
+    uint32_t queries, rejected, samples, cancelled;
+    GimbalTraceFrame last_cancel;
     float gyro_peak, error_peak;
     double gyro_squares, error_squares;
 } AxisStats;
@@ -136,6 +137,12 @@ void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement,
         if(frame.event == TRACE_HT_QUERY) {
             ++window.axis[frame.axis].queries;
             if(frame.result) ++window.axis[frame.axis].rejected;
+        }
+        else if(frame.event == TRACE_CAN_CANCELLED) {
+            /* 长窗口可能覆盖事件行，按轴保留最后一次取消的原请求 */
+            AxisStats* stats = &window.axis[frame.axis];
+            ++stats->cancelled;
+            stats->last_cancel = frame;
         }
         trace_save(ref_us, measurement, motors, control, &frame, control->axis[frame.axis].command);
     }
@@ -329,11 +336,19 @@ static int format_summary(char* text, size_t size) {
 #undef PEAK_ARGS
     unsigned axis = summary - 3u;
     const AxisStats* a = &window.axis[axis];
-    return snprintf(text, size, "HT axis=%u queries=%lu rejected=%lu samples=%lu gyro_peak_urads=%ld "
-                    "gyro_rms_urads=%ld error_peak_urad=%ld error_rms_urad=%ld\r\n", axis,
-                    (unsigned long)a->queries, (unsigned long)a->rejected, (unsigned long)a->samples,
-                    trace_microradians(a->gyro_peak),
-                    trace_microradians(a->samples ? sqrtf((float)(a->gyro_squares / a->samples)) : NAN),
-                    trace_microradians(a->error_peak),
-                    trace_microradians(a->samples ? sqrtf((float)(a->error_squares / a->samples)) : NAN));
+    int n = snprintf(text, size, "HT axis=%u queries=%lu rejected=%lu samples=%lu gyro_peak_urads=%ld "
+        "gyro_rms_urads=%ld error_peak_urad=%ld error_rms_urad=%ld cancel_count=%lu", axis,
+        (unsigned long)a->queries, (unsigned long)a->rejected, (unsigned long)a->samples,
+        trace_microradians(a->gyro_peak),
+        trace_microradians(a->samples ? sqrtf((float)(a->gyro_squares / a->samples)) : NAN),
+        trace_microradians(a->error_peak),
+        trace_microradians(a->samples ? sqrtf((float)(a->error_squares / a->samples)) : NAN),
+        (unsigned long)a->cancelled);
+    if(n <= 0 || (size_t)n >= size) return -1;
+    if(!a->cancelled) return n + snprintf(text + n, size - n, "\r\n");
+    const GimbalTraceFrame* f = &a->last_cancel;
+    const uint8_t* d = f->data;
+    return n + snprintf(text + n, size - n, " last_cancel=%lu/%u/%lX/%u/%02X%02X%02X%02X%02X%02X%02X%02X\r\n",
+        (unsigned long)f->request_us, (unsigned)f->marker, (unsigned long)f->id, (unsigned)f->dlc,
+        d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
 }

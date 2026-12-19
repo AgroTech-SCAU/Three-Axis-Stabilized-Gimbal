@@ -182,6 +182,20 @@ def count_actions(rows, event):
     return counts
 
 
+def parse_cancel(axis, text):
+    """解码窗口中本轴最后一次取消的原请求，不补造线上事件"""
+    match = re.fullmatch(r"(\d+)/(\d+)/([0-9A-Fa-f]{1,8})/([0-8])/([0-9A-Fa-f]{16})", text)
+    if not match:
+        raise ValueError("取消请求摘要截断或损坏")
+    tick, marker, identifier, dlc, data = match.groups()
+    if int(tick) > MASK or int(marker) > 255 or int(identifier, 16) > 0x1FFFFFFF:
+        raise ValueError("取消请求字段超出范围")
+    row = {"axis": axis, "request_us": int(tick), "marker": int(marker),
+           "id": identifier.upper(), "dlc": int(dlc), "data": data.upper()}
+    row["action"] = frame_action(row)
+    return row
+
+
 def make_report(rows, bus, overwritten, summaries):
     def numbers(line):
         return {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", line)}
@@ -205,7 +219,8 @@ def make_report(rows, bus, overwritten, summaries):
             k: 100 * peak["sum_" + k] / span for k in ("imu", "bus", "control", "console")}
     for i, name in enumerate(AXES):
         data = [r for r in rows if r["axis"] == i]
-        stats = numbers(summaries[3+i])
+        line, sep, detail = summaries[3+i].partition(" last_cancel=")
+        stats = numbers(line)
         if stats.get("axis") != i:
             raise ValueError("统计轴顺序或编号不符")
         stats = {k: None if v == -2147483648 else v for k, v in stats.items()}
@@ -221,12 +236,22 @@ def make_report(rows, bus, overwritten, summaries):
         info["cancelled_actions"] = dict(count_actions(data, 13))
         info["confirmed_actions"] = dict(count_actions(data, 8))
         info["cancelled"] = sum(r["event"] == 13 for r in data)
+        if bool(stats.get("cancel_count")) != bool(sep):
+            raise ValueError("取消计数与原请求摘要不符")
+        if sep:
+            info["last_cancel"] = parse_cancel(i, detail)
+        if "cancel_count" in stats and (stats["cancel_count"] < info["cancelled"] or
+                                       (not overwritten and stats["cancel_count"] != info["cancelled"])):
+            raise ValueError("分轴取消计数与保留事件不符")
         info["rx_count"] = sum(r["event"] in (5, 10) for r in data)
         if i == 0:
             info["mit_near_limit"] = sum(abs(r.get("mit_position_rad", 0)) >= math.radians(44.95) for r in data)
             info["mit_requests"] = sum(r.get("action") == "mit" for r in data)
         else:
             info["max_abs_step_rad"] = max((abs(r["step_urad"]) / 1e6 for r in data if "step_urad" in r), default=None)
+    counts = [info["window"].get("cancel_count") for info in report["axes"].values()]
+    if any(n is not None for n in counts) and (None in counts or sum(counts) != cancelled):
+        raise ValueError("分轴取消计数与总线统计不符")
     return report
 
 
@@ -329,6 +354,12 @@ def main():
         for axis in range(3):
             analyze_axis(axis, [r for r in rows if r["axis"] == axis])
         report = make_report(rows, bus, overwritten, summaries)
+        print(f"cancelled={bus.get('cancelled', 'unknown')} unresolved={report['unresolved_tx']}")
+        for name, info in report["axes"].items():
+            if "last_cancel" in info:
+                last = info["last_cancel"]
+                print(f"{name} window_cancelled={info['window']['cancel_count']} last={last['action']} "
+                      f"request_us={last['request_us']} id=0x{last['id']} data={last['data']}")
         if "observed_load_pct" in report:
             print(f"retained_us={report['retained_us']} observed_load_estimate={report['observed_load_pct']:.2f}%")
         if args.report:
