@@ -9,11 +9,14 @@
 /* 标记仅有 8 位，复用未完成的槽会把旧帧误认成新帧 */
 typedef struct {
     CanTxObservation frame;
+    uint8_t buffer;
     bool pending;
 } MarkerSlot;
 
 static MarkerSlot slots[256];
 static uint8_t next_marker;
+static uint8_t buffer_marker[32];
+static uint32_t tracked_buffers;
 static bool active;
 static bool configured;
 static CanTraceCounters counters;
@@ -51,12 +54,19 @@ HAL_StatusTypeDef can1_trace_submit(FDCAN_TxHeaderTypeDef* header, const uint8_t
     if(result != HAL_OK) return result;
 
     ++counters.queued;
+    uint32_t bit = HAL_FDCAN_GetLatestTxFifoQRequestBuffer(&hfdcan1);
+    tracked_buffers &= ~bit;
     if(mark) {
         slot->frame = (CanTxObservation){
             .request_us = request_us, .id = header->Identifier, .len = len, .marker = next_marker,
         };
         memcpy(slot->frame.data, data, len);
         slot->pending = true;
+        if(bit) {
+            slot->buffer = (uint8_t)__builtin_ctz(bit);
+            buffer_marker[slot->buffer] = next_marker;
+            tracked_buffers |= bit;
+        }
     }
     else if(configured) {
         ++counters.conflicts;
@@ -76,12 +86,30 @@ void can1_trace_invalidate(void) {
 bool can1_trace_take(CanTxObservation* out) {
     if(!active || !configured) return false;
     check_loss();
+    /* DAR 仲裁失败时没有发送事件，只认已经完成且未传输的取消位 */
+    uint32_t cancelled = tracked_buffers & hfdcan1.Instance->TXBCF &
+                         ~hfdcan1.Instance->TXBRP & ~hfdcan1.Instance->TXBTO;
+    if(cancelled) {
+        unsigned index = __builtin_ctz(cancelled);
+        MarkerSlot* failed = &slots[buffer_marker[index]];
+        tracked_buffers &= ~(1u << index);
+        if(failed->pending) {
+            failed->pending = false;
+            *out = failed->frame;
+            out->cancelled = true;
+            ++counters.cancelled;
+            return true;
+        }
+    }
     if((hfdcan1.Instance->TXEFS & FDCAN_TXEFS_EFFL) == 0u) return false;
 
     FDCAN_TxEventFifoTypeDef event;
     if(HAL_FDCAN_GetTxEvent(&hfdcan1, &event) != HAL_OK) return false;
     MarkerSlot* slot = &slots[(uint8_t)event.MessageMarker];
     *out = (CanTxObservation){ .id = event.Identifier, .marker = (uint8_t)event.MessageMarker };
+    if(slot->pending && buffer_marker[slot->buffer] == event.MessageMarker) {
+        tracked_buffers &= ~(1u << slot->buffer);
+    }
     if(!slot->pending || slot->frame.id != event.Identifier) {
         slot->pending = false;
         ++counters.conflicts;
@@ -119,6 +147,7 @@ CanTraceCounters can1_trace_end(void) {
 // ! ========================= 私 有 函 数 实 现 ========================= ! //
 
 static void discard_events(void) {
+    tracked_buffers = 0u;
     memset(slots, 0, sizeof(slots));
     if(!configured) return;
     __HAL_FDCAN_CLEAR_FLAG(&hfdcan1, FDCAN_FLAG_TX_EVT_FIFO_ELT_LOST);

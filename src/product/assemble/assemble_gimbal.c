@@ -18,6 +18,9 @@
 // ! ========================= 变 量 声 明 ========================= ! //
 
 #define MOTOR_TRACE_DEPTH 16u
+/* 1 Mbit/s 台架查询帧起点至回包出 FIFO 实测峰值 597 us */
+#define MOTOR_RELEASE_GAP_US 650u
+static uint32_t last_motor_tx_us;
 
 static volatile bool trace_active;
 static GimbalTraceFrame trace_frames[MOTOR_TRACE_DEPTH];
@@ -71,6 +74,14 @@ static const GimbalPortOps gimbal_ops = {
 };
 
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
+
+void assemble_motor_tx_note(void) {
+    last_motor_tx_us = delay_now_us();
+}
+
+bool assemble_release_slot_ready(void) {
+    return delay_now_us() - last_motor_tx_us >= MOTOR_RELEASE_GAP_US;
+}
 
 bool assemble_trace_active(void) {
     return trace_active;
@@ -145,7 +156,7 @@ static bool trace_take(GimbalTraceFrame* frame) {
     GimbalAxis axis = id == GIMBAL_PITCH_MOTOR_ID ? GIMBAL_AXIS_PITCH :
                       id == GIMBAL_ROLL_MOTOR_ID ? GIMBAL_AXIS_ROLL : GIMBAL_AXIS_YAW;
     *frame = (GimbalTraceFrame){
-        .axis = axis, .event = tx.valid ? TRACE_CAN_TX : TRACE_CAN_UNKNOWN,
+        .axis = axis, .event = tx.cancelled ? TRACE_CAN_CANCELLED : tx.valid ? TRACE_CAN_TX : TRACE_CAN_UNKNOWN,
         .event_us = tx.start_us, .request_us = tx.request_us, .marker = tx.marker,
         .id = tx.id, .dlc = tx.len, .extended = tx.id > 0x7FFu,
     };
@@ -159,7 +170,8 @@ static void trace_end(GimbalTraceBus* bus) {
     CanTraceCounters tx = can1_trace_end();
     *bus = (GimbalTraceBus){
         .dropped = motor_trace_end(), .available = tx.available,
-        .queued = tx.queued, .confirmed = tx.confirmed, .lost = tx.lost, .conflicts = tx.conflicts,
+        .queued = tx.queued, .confirmed = tx.confirmed, .cancelled = tx.cancelled,
+        .lost = tx.lost, .conflicts = tx.conflicts,
         .can_rx = { peaks[DWT_CAN_RX].elapsed_us, peaks[DWT_CAN_RX].at_us },
         .imu_dma = { peaks[DWT_IMU_DMA].elapsed_us, peaks[DWT_IMU_DMA].at_us },
         .imu_mask = { peaks[DWT_IMU_MASK].elapsed_us, peaks[DWT_IMU_MASK].at_us },

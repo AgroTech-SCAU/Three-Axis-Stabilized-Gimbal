@@ -10,7 +10,7 @@ from pathlib import Path
 
 AXES = ("YAW", "ROLL", "PITCH")
 EVENTS = ("accepted", "rejected", "MIT", "busy", "query", "feedback",
-          "status?", "other", "tx", "unknown", "dm_feedback", "dm_parameter", "dm_other")
+          "status?", "other", "tx", "unknown", "dm_feedback", "dm_parameter", "dm_other", "cancelled")
 MASK = (1 << 32) - 1
 HT_PERIOD_US = 10000
 
@@ -54,6 +54,8 @@ def read_dump(path):
     for row in rows:
         # 无法展开的事件只按收集时刻放置，不用于发帧间隔
         tick = row["ref_us"] if row["event"] == 9 else row["event_us"]
+        if row["event"] == 13:
+            tick = row["request_us"]
         row["t_us"] = delta(tick, bus["start_us"])
         row["kind"] = EVENTS[row["event"]]
         row["motor"] = AXES[row["axis"]]

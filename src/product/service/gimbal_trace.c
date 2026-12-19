@@ -242,10 +242,11 @@ static int format_row(char* text, size_t size, const TraceRow* r) {
 static int format_summary(char* text, size_t size) {
     const GimbalTraceBus* bus = &window.bus;
     if(summary == 0u) {
-        return snprintf(text, size, "HT bus start_us=%lu end_us=%lu stamps=%u queued=%lu confirmed=%lu "
+        return snprintf(text, size, "HT bus start_us=%lu end_us=%lu stamps=%u queued=%lu confirmed=%lu cancelled=%lu "
                         "loss_events=%lu conflicts=%lu dropped=%lu free=%lu tec=%lu rec=%lu recoveries=%lu\r\n",
                         (unsigned long)window.start, (unsigned long)window.end, (unsigned)bus->available,
-                        (unsigned long)bus->queued, (unsigned long)bus->confirmed, (unsigned long)bus->lost,
+                        (unsigned long)bus->queued, (unsigned long)bus->confirmed,
+                        (unsigned long)bus->cancelled, (unsigned long)bus->lost,
                         (unsigned long)bus->conflicts, (unsigned long)bus->dropped, (unsigned long)bus->fifo_free,
                         (unsigned long)bus->tx_errors, (unsigned long)bus->rx_errors, (unsigned long)bus->recoveries);
     }

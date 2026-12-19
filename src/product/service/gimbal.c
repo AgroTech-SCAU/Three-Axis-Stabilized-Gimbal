@@ -207,6 +207,8 @@ void gimbal_process(void) {
     bool was_calibrated = gimbal_state.attitude_snapshot.calibrated;
     bool learning = !gimbal_state.running && !gimbal_state.manual && !gimbal_state.rearming &&
                     (!was_calibrated || (!gimbal_state.fault && gimbal_feedback_stationary()));
+    /* 只读台架没有 RUN 准备阶段，沿用静止窗口完成首次标定 */
+    if(gimbal_config.observe_only && !was_calibrated) learning = true;
     attitude.set_bias_learning(learning);
     AttitudeStatus imu_status = attitude.process(begin_us);
     (void)attitude.get_snapshot(&gimbal_state.attitude_snapshot);
@@ -976,7 +978,10 @@ static void gimbal_handle_console_line(void) {
     }
     else if(strcmp(console_line, "help") == 0) {
         log_info("COMMANDS status | timing | trace on/ht/dump | log on/off | raw on/off | help");
-        log_info("RUN auto; PA15 acknowledges fault");
+        if(gimbal_config.observe_only)
+            log_info("PASSIVE BENCH; no motor enable or control targets");
+        else
+            log_info("RUN auto; PA15 acknowledges fault");
     }
     else {
         log_warn("Unknown command: %s", console_line);

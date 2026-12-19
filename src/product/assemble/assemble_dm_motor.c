@@ -486,7 +486,8 @@ bool assemble_dm_motor_is_released(void) {
 
 static void dm_process_released(uint32_t now_ms) {
     /* 本机 0xCC 回包与 MIT 方向相反，释放期间只用 0xFD 返回的失能位置 */
-    if(!can_tx_ready(&hfdcan1) || now_ms - s_last_release_tx_ms < DM_RELEASE_PERIOD_MS) return;
+    if(now_ms - s_last_release_tx_ms < DM_RELEASE_PERIOD_MS || !can_tx_ready(&hfdcan1)) return;
+    if(s_release_command_sent && !assemble_release_slot_ready()) return;
     uint32_t sequence = s_feedback_sequence;
     s_last_release_tx_ms = now_ms;
     if(dm_motor_queue_disable(DM_GIMBAL_LOGICAL_ID) == MOTOR_STATUS_OK && !s_release_command_sent) {
@@ -821,7 +822,9 @@ static bool dm_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len) {
     if(id != DM_GIMBAL_CAN_ID || len != sizeof(disable) || memcmp(data, disable, len) != 0) return false;
 #endif
     /* dm_ok 的 can_send() 始终发送 Classical CAN + BRS OFF */
-    return can_send_classic(&hfdcan1, id, data, len) == STM32_HAL_CAN_OK;
+    if(can_send_classic(&hfdcan1, id, data, len) != STM32_HAL_CAN_OK) return false;
+    assemble_motor_tx_note();
+    return true;
 }
 
 static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,

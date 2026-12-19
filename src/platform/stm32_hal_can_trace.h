@@ -13,11 +13,13 @@ typedef struct {
     uint8_t len;
     uint8_t marker;
     bool valid;
+    bool cancelled; /**< TXBCF 确认取消且 TXBTO 未置位，无线上起点 */
 } CanTxObservation;
 
 typedef struct {
     uint32_t queued;
     uint32_t confirmed;
+    uint32_t cancelled;
     uint32_t lost;
     uint32_t conflicts;
     bool available;

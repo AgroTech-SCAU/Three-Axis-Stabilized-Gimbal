@@ -199,7 +199,7 @@ void assemble_ht_motor_process(void) {
     for(i = 0u; i < HT_QUERY_AXIS_COUNT; ++i) {
         bool fresh = ht_check_runtime_feedback(i);
 
-        if(s_release_requested[i]) ht_process_released(i, now);
+        if(s_release_requested[i] && !alternate_queries) ht_process_released(i, now);
 
         /*
          * Never hammer an unready CAN bus at the normal 20 ms feedback rate
@@ -266,6 +266,9 @@ void assemble_ht_motor_process(void) {
     }
     else if(can_tx_ready(&hfdcan1)) {
         ht_query_next_ready_motor(now);
+        for(i = 0u; i < HT_QUERY_AXIS_COUNT; ++i) {
+            if(s_release_requested[i]) ht_process_released(i, now);
+        }
     }
 
     for(i = 0u; i < HT_QUERY_AXIS_COUNT; ++i) {
@@ -548,7 +551,8 @@ static uint8_t ht_motor_index_by_id(uint16_t id) {
 static void ht_process_released(uint8_t idx, uint32_t now_ms) {
     uint32_t period = ht_feedback_is_fresh(idx) ?
         HT_RELEASE_RETRY_MS : s_discovery_period_ms[idx];
-    if(!can_tx_ready(&hfdcan1) || (uint32_t)(now_ms - s_last_release_tx_ms[idx]) < period) return;
+    if((uint32_t)(now_ms - s_last_release_tx_ms[idx]) < period || !can_tx_ready(&hfdcan1)) return;
+    if(s_stop_command_sent[idx] && !assemble_release_slot_ready()) return;
     uint32_t sequence = s_feedback_sequence[idx];
     s_last_release_tx_ms[idx] = now_ms;
     BusMotorStatus status = ht_motor_instance.stop(s_ht_motor_ids[idx]);
@@ -563,7 +567,7 @@ static void ht_process_released(uint8_t idx, uint32_t now_ms) {
 
 static bool ht_ready_queries_can_alternate(void) {
     for(unsigned i = 0u; i < HT_QUERY_AXIS_COUNT; ++i) {
-        if(s_release_requested[i] || !s_stop_command_sent[i] ||
+        if(!s_stop_command_sent[i] ||
            s_feedback_sequence[i] == s_stop_feedback_sequence[i] || !ht_feedback_is_fresh(i)) {
             return false;
         }
@@ -618,6 +622,7 @@ static bool ht_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len) {
         memcpy(query_frame.data, data, len);
     }
     last_submit = can_send_classic(&hfdcan1, id, data, len);
+    if(last_submit == STM32_HAL_CAN_OK) assemble_motor_tx_note();
     return last_submit == STM32_HAL_CAN_OK;
 }
 

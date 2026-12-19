@@ -19,6 +19,7 @@ typedef enum {
     TRACE_DM_FEEDBACK,
     TRACE_DM_PARAMETER,
     TRACE_DM_OTHER,
+    TRACE_CAN_CANCELLED,
 } GimbalTraceEvent;
 
 typedef struct {
@@ -44,7 +45,7 @@ typedef struct {
 
 typedef struct {
     GimbalTracePeak can_rx, imu_dma, imu_mask;
-    uint32_t dropped, queued, confirmed, lost, conflicts;
+    uint32_t dropped, queued, confirmed, cancelled, lost, conflicts;
     uint32_t fifo_free, tx_errors, rx_errors, recoveries;
     bool available;
 } GimbalTraceBus;
