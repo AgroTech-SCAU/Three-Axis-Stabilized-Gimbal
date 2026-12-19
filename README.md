@@ -4,7 +4,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 
 ## 使用
 
-**末次上板为 R12 手动启动对照版**　现场反馈 YAW 在这次扰动后能自行收敛，响应较慢，ROLL 与 PITCH 快动跟随、ROLL 到位超调仍待核对，普通构建保留原 YAW 增益，尚未通过整机验证
+**末次上板为 R12 手动启动对照版**　现场反馈 YAW 在这次扰动后能自行收敛，响应较慢，ROLL 与 PITCH 快动跟随、ROLL 到位超调仍待核对，R14 源码已将 YAW 外环 Kp 统一为 1，普通构建未上板验证，整机尚未验收
 
 普通构建上电会自动接管，下文描述既有行为，禁止手推平台、手持底座重现或用手制动，异常时从安全位置切断动力，绿灯和复位均不能代替动力隔离
 
@@ -12,7 +12,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 |---|---|
 | 不加台架宏 | 标定并自动进入增稳，沿用下列 PA15 流程 |
 | `GIMBAL_MANUAL_BENCH` | 先进入手动并完成静止标定，现场按 PA15 后才请求接管 |
-| `GIMBAL_MANUAL_BENCH` 加 `GIMBAL_YAW_UNITY_BENCH` | R12 对照将 YAW 外环 Kp 从 3 改为 1，实测同时使用 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u`，保留 PA15 和陀螺阻尼 |
+| `GIMBAL_MANUAL_BENCH` 加 `GIMBAL_YAW_UNITY_BENCH` | 兼容 R12 手动构建，旧宏仍要求手动启动，当前不再切换增益，R12 实测同时使用 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u` |
 | `GIMBAL_PASSIVE_BENCH` | PA15 接管无效，发送端仅放行达妙失能、高擎停止和查询 |
 
 两种台架构建使用台架已切入的达妙 MIT 模式，均会发送 CAN 帧，不能用来被动监听另一台主控
