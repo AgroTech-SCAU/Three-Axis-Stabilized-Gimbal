@@ -211,6 +211,27 @@ def parse_cancel(axis, text):
     return row
 
 
+def cancellation_contexts(rows):
+    """以被取消请求的入队前时标为零，列出同一保留段内前后 1 ms 的已知收发与取消"""
+    frames = [r for r in rows if r["event"] in (5, 6, 7, 8, 10, 11, 12, 13)]
+    contexts = []
+    for r in frames:
+        if r["event"] != 13:
+            continue
+        nearby = []
+        for other in frames:
+            dt = other["t_us"] - r["t_us"]
+            if other is r or abs(dt) > 1000:
+                continue
+            nearby.append({"dt_us": dt, "kind": other["kind"], "motor": other["motor"],
+                           "action": other.get("action"), "id": other["id"], "dlc": other["dlc"],
+                           "data": other["data"]})
+        contexts.append({"request_us": r["request_us"], "marker": r["marker"], "motor": r["motor"],
+                         "action": r["action"], "id": r["id"], "dlc": r["dlc"], "data": r["data"],
+                         "nearby": nearby})
+    return contexts
+
+
 def make_report(rows, bus, overwritten, summaries):
     def numbers(line):
         return {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", line)}
@@ -225,6 +246,12 @@ def make_report(rows, bus, overwritten, summaries):
     report = {"window_us": span, "retained_us": retained, "overwritten": overwritten, "bus": bus,
               "unresolved_tx": bus["queued"] - bus["confirmed"] - cancelled,
               "loop_us": peak, "irq_service_us": numbers(summaries[2]), "axes": {}}
+    if "cancelled" in bus:
+        report["cancel_contexts"] = cancellation_contexts(rows)
+        missing = cancelled - len(report["cancel_contexts"])
+        if missing < 0 or (missing and (not overwritten or bus.get("watch_cancel"))):
+            raise ValueError("取消事件与整窗计数不符，不能还原取消现场")
+        report["cancel_rows_overwritten"] = missing
     if retained and frame_bits:
         # 仅统计已观测帧，经典 CAN 1 Mbit/s，含帧间隔，填充位给出保守上界
         report["observed_load_pct"] = 100 * sum(frame_bits) / retained
@@ -380,6 +407,13 @@ def main():
                 last = info["last_cancel"]
                 print(f"{name} window_cancelled={info['window']['cancel_count']} last={last['action']} "
                       f"request_us={last['request_us']} id=0x{last['id']} data={last['data']}")
+        for ctx in report.get("cancel_contexts", []):
+            print(f"取消 {ctx['motor']} {ctx['action']} request_us={ctx['request_us']}")
+            for frame in ctx["nearby"]:
+                print(f"  {frame['dt_us']:+5d} us {frame['motor']} {frame['kind']} "
+                      f"{frame['action'] or ''} id=0x{frame['id']} dlc={frame['dlc']}")
+        if report.get("cancel_rows_overwritten"):
+            print(f"已覆盖 {report['cancel_rows_overwritten']} 条取消记录，无法还原其相邻帧")
         if "observed_load_pct" in report:
             print(f"retained_us={report['retained_us']} observed_load_estimate={report['observed_load_pct']:.2f}%")
         if args.report:

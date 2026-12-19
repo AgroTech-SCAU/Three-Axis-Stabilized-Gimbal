@@ -25,7 +25,7 @@ def receive(port, seconds, until=None):
     return bytes(buf)
 
 
-def capture(port, folder, state, seconds):
+def capture(port, folder, state, seconds, watch_cancel=False):
     command(port, "status")
     before = receive(port, 1.4)
     (folder / "before.log").write_bytes(before)
@@ -34,10 +34,11 @@ def capture(port, folder, state, seconds):
         raise ValueError("状态无回包或与预期不符，未开始采集")
     command(port, "timing")
     timings = receive(port, 0.25)
-    command(port, "trace ht")
+    command(port, "trace cancel" if watch_cancel else "trace ht")
     start = time.monotonic()
-    ack = receive(port, min(seconds, 0.35), b"TRACE HT recording")
-    if b"TRACE HT recording" not in ack:
+    expected = b"TRACE CANCEL recording" if watch_cancel else b"TRACE HT recording"
+    ack = receive(port, min(seconds, 0.35), expected)
+    if expected not in ack:
         (folder / "start.log").write_bytes(timings + ack)
         raise ValueError("未收到本轮采集确认，不能沿用旧缓冲区")
     print(f"采集中，计划窗口 {seconds:g} s", flush=True)
@@ -57,6 +58,10 @@ def capture(port, folder, state, seconds):
             summaries = []
             with contextlib.redirect_stdout(io.StringIO()):
                 rows, bus, overwritten = read_dump(path, summaries)
+                if bus.get("watch_cancel", 0) != int(watch_cancel):
+                    raise ValueError("冻结窗口的触发模式与请求不符")
+                if watch_cancel and (not bus["stamps"] or "cancelled" not in bus):
+                    raise ValueError("固件未提供硬件取消观测")
                 if not rows:
                     raise ValueError("采集窗口为空")
                 annotate_frames(rows)
@@ -85,6 +90,7 @@ def main():
     p.add_argument("--case", required=True, choices=("still", "roll", "pitch", "yaw", "combined", "base", "mode"))
     p.add_argument("--build", required=True, help="操作者记录的固件标识")
     p.add_argument("--seconds", type=float, default=0.5)
+    p.add_argument("--watch-cancel", action="store_true", help="首次硬件取消后由主控自动停采，到计划时长再导出")
     args = p.parse_args()
     if not 0.1 <= args.seconds <= 10:
         p.error("窗口应在 0.1 至 10 秒内，超过环形容量只保留末段")
@@ -98,12 +104,15 @@ def main():
         port.dtr = port.rts = False
         port.port = args.port
         with port:
-            report = capture(port, args.folder, args.state, args.seconds)
+            report = capture(port, args.folder, args.state, args.seconds, args.watch_cancel)
         report.update(case=args.case, build=args.build, expected_state=args.state)
         (args.folder / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(args.folder / report["source"])
         print(f"窗口实际 {report['window_us']} µs，计划 {report['requested_us']} µs")
         print(f"帧时标 {report['bus']['confirmed']}/{report['bus']['queued']}，覆盖 {report['overwritten']} 条")
+        if args.watch_cancel:
+            hits = len(report["cancel_contexts"])
+            print(f"保留 {hits} 条硬件取消及相邻帧" if hits else "本窗未观测到硬件取消")
         if report["overwritten"] or abs(report["duration_error_us"]) > 100000:
             print("窗口被覆盖或时长偏差超过 100 ms，请按记录的实际时段比较")
         if set(report["end_states"]) != {args.state}:
