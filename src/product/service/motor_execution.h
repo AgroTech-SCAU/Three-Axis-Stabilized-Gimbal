@@ -12,6 +12,7 @@ typedef struct {
     uint32_t rx_timestamp_us;
     uint32_t sequence;
     uint32_t age_ms;
+    bool target_cancelled; /**< 前台确认本轴最近一次入队的位置帧被硬件取消 */
 } MotorExecutionFeedback;
 
 typedef struct {

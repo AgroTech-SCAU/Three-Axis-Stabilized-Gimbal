@@ -37,6 +37,7 @@ GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalContr
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
         state->axis[i].target = target[i];
         state->axis[i].command = motor[i].position;
+        state->axis[i].command_base = motor[i].position;
         state->axis[i].filtered_goal = motor[i].position;
         state->axis[i].last_tick_us = now_us;
         state->axis[i].tick_sequence = measurement->sequence;
@@ -149,8 +150,11 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
             step_us = tuning->step_period_us;
         }
         float step = tuning->max_speed * (step_us * 1.0e-6f);
-        axis->rate_limited = fabsf(axis->filtered_goal - axis->command) > step;
-        axis->command += gimbal_clamp(axis->filtered_goal - axis->command, -step, step);
+        /* 硬件取消不消耗位置步长，沿用已更新的滤波目标和新鲜反馈 */
+        if(!motor[i].target_cancelled) axis->command_base = axis->command;
+        float change = axis->filtered_goal - axis->command_base;
+        axis->rate_limited = fabsf(change) > step;
+        axis->command = axis->command_base + gimbal_clamp(change, -step, step);
         axis->command = gimbal_clamp(axis->command,
                                      fmaxf(lower, motor[i].position - tuning->max_correction),
                                      fminf(upper, motor[i].position + tuning->max_correction));

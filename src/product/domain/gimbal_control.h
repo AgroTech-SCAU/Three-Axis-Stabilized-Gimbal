@@ -50,6 +50,7 @@ typedef struct {
     uint32_t age_ms;
     bool ready;
     bool velocity_valid;
+    bool target_cancelled;   /**< 上一位置提交已明确取消，不能作为下一步的起点 */
     uint32_t rx_timestamp_us; /**< 状态反馈在 MCU 的接收时刻，与 IMU 共用微秒时钟，可回绕 */
     uint32_t sequence;        /**< 每轴每收到一帧新的状态反馈递增，0 是有效序号 */
 } GimbalMotorFeedback;
@@ -116,6 +117,7 @@ typedef struct {
 typedef struct {
     float target;
     float command;
+    float command_base; /**< 当前提交前的限速起点，连续取消时沿用同一起点 */
     float filtered_goal;
     bool rate_limited; /**< 本轮滤波目标与上次提交位置之差超过可用步长 */
     float error;

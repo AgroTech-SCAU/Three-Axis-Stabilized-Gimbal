@@ -44,6 +44,8 @@ static volatile uint32_t s_feedback_rx_us[HT_QUERY_AXIS_COUNT];
 static uint32_t s_last_target_tx_ms[HT_QUERY_AXIS_COUNT];
 static bool s_position_command_sent[HT_QUERY_AXIS_COUNT];
 static bool s_control_active[HT_QUERY_AXIS_COUNT];
+static BspCanTxReceipt s_target_receipt[HT_QUERY_AXIS_COUNT];
+static BspCanTxState s_target_state[HT_QUERY_AXIS_COUNT];
 static float s_control_speed[HT_QUERY_AXIS_COUNT];
 static uint32_t s_control_ms[HT_QUERY_AXIS_COUNT], s_control_timeout[HT_QUERY_AXIS_COUNT];
 static uint32_t s_cancel_attempt_ms[HT_QUERY_AXIS_COUNT];
@@ -200,7 +202,13 @@ void assemble_ht_motor_process(void) {
     uint8_t i;
 
     ht_handle_can_recovery(now);
-    for(i = 0u; i < HT_QUERY_AXIS_COUNT; ++i) ht_poll_stop(i);
+    for(i = 0u; i < HT_QUERY_AXIS_COUNT; ++i) {
+        ht_poll_stop(i);
+        /* 位置和 STOP 各自持有回执，槽位复用前保存本轴位置帧的结果 */
+        if(s_control_active[i] && s_target_state[i] == BSP_CAN_TX_PENDING) {
+            s_target_state[i] = can_tx_state(&hfdcan1, s_target_receipt[i]);
+        }
+    }
     bool alternate_queries = ht_ready_queries_can_alternate();
     for(uint8_t k=0; k<HT_QUERY_AXIS_COUNT; ++k) {
         if(s_control_active[k] && (uint32_t)(now-s_control_ms[k])>s_control_timeout[k])
@@ -506,6 +514,7 @@ bool assemble_ht_motor_read_feedback(uint16_t id, MotorExecutionFeedback* sample
         sample->feedback.position = s_raw_position[i];
     }
     __set_PRIMASK(key);
+    sample->target_cancelled = s_control_active[i] && s_target_state[i] == BSP_CAN_TX_CANCELLED;
     return confirmed && sample->age_ms <= HT_FEEDBACK_STALE_TIMEOUT_MS;
 }
 
@@ -520,7 +529,11 @@ bool assemble_ht_motor_get_feedback_snapshot_age(uint16_t id, BusMotorFeedback* 
 bool assemble_ht_motor_set_control_target(uint16_t id, float position, float speed, uint32_t timeout_ms) {
     uint8_t i=ht_motor_index_by_id(id);
     if(i>=HT_QUERY_AXIS_COUNT || !timeout_ms || !isfinite(position) || !isfinite(speed) || speed<=0) return false;
+    /* 未决时沿用本轴提交忙的处理，不覆盖尚在发送的回执 */
+    if(s_control_active[i] && s_target_state[i] == BSP_CAN_TX_PENDING) return false;
     if(!assemble_ht_motor_set_target_position_speed(id, position, speed)) return false;
+    s_target_receipt[i] = can_last_tx_receipt(&hfdcan1);
+    s_target_state[i] = BSP_CAN_TX_PENDING;
     assemble_ht_position_tx_note();
     s_control_active[i] = true;
     s_control_speed[i] = speed;

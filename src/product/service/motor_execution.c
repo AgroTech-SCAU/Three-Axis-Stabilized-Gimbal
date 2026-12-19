@@ -61,6 +61,7 @@ bool motor_execution_read(GimbalAxis axis, GimbalMotorFeedback* motor) {
     motor->rx_timestamp_us = sample.rx_timestamp_us;
     motor->sequence = sample.sequence;
     motor->age_ms = sample.age_ms;
+    motor->target_cancelled = sample.target_cancelled;
     motor->ready = ready && (sample.feedback.valid & BUS_MOTOR_FEEDBACK_POSITION) != 0u;
     motor->position = (sample.feedback.valid & BUS_MOTOR_FEEDBACK_POSITION) != 0u ? sample.feedback.position : NAN;
     motor->velocity = sample.feedback.velocity;

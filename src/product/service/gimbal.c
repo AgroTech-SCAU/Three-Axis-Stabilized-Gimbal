@@ -907,6 +907,7 @@ static void gimbal_process_control(uint32_t now_us) {
             /* 未接受的目标不计为已执行，但保留本次 last_us/sequence 以限制重试频率 */
             const GimbalAxisState* previous = &gimbal_state.control.axis[axis];
             candidate.axis[axis].command = previous->command;
+            candidate.axis[axis].command_base = previous->command_base;
             candidate.axis[axis].filtered_goal = previous->filtered_goal;
             candidate.axis[axis].feedback_sequence = previous->feedback_sequence;
             candidate.axis[axis].last_command_us = previous->last_command_us;
