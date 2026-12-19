@@ -10,6 +10,7 @@
 #define TRACE_DRAIN_PERIOD_US 5000u
 #define TRACE_VIB_CAPACITY 1024u
 #define TRACE_SUMMARY_LINES 6u
+#define TRACE_YAW_PERIOD_US 100000u
 #define TRACE_CANCEL_TAIL_US 20000u
 #define TRACE_CANCEL_TAIL_ROWS 64u
 #define TRACE_RELEASE_TAIL_US 150000u
@@ -52,16 +53,30 @@ typedef struct {
     bool running;
 } VibrationRow;
 
-/* 两类采集互斥，逐样本记录复用原有 RAM */
+typedef struct {
+    uint32_t index, first_us, last_us;
+    uint32_t attempts, rejected, limited;
+    uint32_t imu_age_us, motor_age_us;
+    float min_angle, max_angle, min_error, max_error;
+    float min_goal, max_goal, min_command, max_command;
+    float peak_rate, peak_roll, peak_pitch, min_response;
+} YawRow;
+
+_Static_assert(sizeof(YawRow) <= sizeof(TraceRow), "yaw trace RAM budget");
+
+/* 各类采集互斥，长时统计与逐样本记录复用原有 RAM */
 static union {
     TraceRow events[TRACE_CAPACITY];
+    YawRow yaw[TRACE_CAPACITY];
     VibrationRow vibration[TRACE_VIB_CAPACITY];
 } storage;
 _Static_assert(sizeof(storage.vibration) <= sizeof(storage.events), "trace RAM budget");
 static TraceWindow window;
 static unsigned head, count, cursor, remaining, summary;
 static uint32_t overwritten, last_drain_us;
-static bool recording, draining, header_pending, ht_mode, vib_mode;
+static bool recording, draining, header_pending, ht_mode, vib_mode, yaw_mode;
+static bool yaw_pending;
+static YawRow yaw_current;
 
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
@@ -73,6 +88,10 @@ static void trace_save(uint32_t ref_us, const GimbalMeasurement* measurement, co
 static void trace_vibration(const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                             const GimbalControl* control);
 static int format_vibration(char* text, size_t size, const VibrationRow* row);
+static void trace_yaw(uint32_t now_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
+                      const GimbalControl* control, bool rejected);
+static void trace_yaw_close(void);
+static int format_yaw(char* text, size_t size, const YawRow* row, bool live);
 static int format_summary(char* text, size_t size);
 static int format_row(char* text, size_t size, const TraceRow* row);
 
@@ -82,7 +101,7 @@ void gimbal_trace_reset(void) {
     trace_stop();
     head = count = cursor = remaining = summary = 0u;
     overwritten = last_drain_us = 0u;
-    recording = draining = header_pending = ht_mode = vib_mode = false;
+    recording = draining = header_pending = ht_mode = vib_mode = yaw_mode = yaw_pending = false;
 }
 
 void gimbal_trace_start(void) {
@@ -94,6 +113,12 @@ void gimbal_trace_start_vibration(void) {
     gimbal_trace_start();
     vib_mode = true;
     window.has_sample = false;
+}
+
+void gimbal_trace_start_yaw(void) {
+    gimbal_trace_start();
+    yaw_mode = true;
+    yaw_current = (YawRow){ 0 };
 }
 
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us) {
@@ -135,6 +160,12 @@ void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasure
                          const GimbalMotorFeedback* motors, const GimbalControl* control,
                          GimbalAxis axis, GimbalTraceEvent event, float target) {
     if(!recording || vib_mode || (ht_mode && axis == GIMBAL_AXIS_YAW)) return;
+    if(yaw_mode) {
+        if(axis == GIMBAL_AXIS_YAW && (event == TRACE_TARGET_ACCEPTED || event == TRACE_TARGET_REJECTED)) {
+            trace_yaw(ref_us, measurement, motors, control, event == TRACE_TARGET_REJECTED);
+        }
+        return;
+    }
     GimbalTraceFrame frame = { .event_us = event_us, .axis = axis, .event = event };
     trace_save(ref_us, measurement, motors, control, &frame, target);
 }
@@ -142,6 +173,12 @@ void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasure
 void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                           const GimbalControl* control) {
     if(!recording) return;
+    if(yaw_mode) {
+        if(yaw_current.attempts && (!control->running || ref_us - yaw_current.first_us >= TRACE_YAW_PERIOD_US)) {
+            trace_yaw_close();
+        }
+        return;
+    }
     if(vib_mode) {
         trace_vibration(measurement, motors, control);
         return;
@@ -219,6 +256,7 @@ void gimbal_trace_loop(uint32_t begin, uint32_t imu_end, uint32_t bus, uint32_t 
 }
 
 void gimbal_trace_freeze(void) {
+    if(recording && yaw_mode && yaw_current.attempts) trace_yaw_close();
     trace_stop();
     unsigned capacity = vib_mode ? TRACE_VIB_CAPACITY : TRACE_CAPACITY;
     cursor = (head + capacity - count) % capacity;
@@ -228,11 +266,25 @@ void gimbal_trace_freeze(void) {
 }
 
 void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_t)) {
-    if(!draining || (uint32_t)(now_us - last_drain_us) < TRACE_DRAIN_PERIOD_US) return;
+    bool live = recording && yaw_mode && yaw_pending;
+    if((!draining && !live) || (uint32_t)(now_us - last_drain_us) < TRACE_DRAIN_PERIOD_US) return;
     last_drain_us = now_us;
     char line[448];
     int length;
-    if(header_pending && vib_mode) {
+    if(live) {
+        /* 只在线发送最新完成段，串口忙时不追发积压，停采后仍可从环中重读 */
+        const YawRow* latest = &storage.yaw[(head + TRACE_CAPACITY - 1u) % TRACE_CAPACITY];
+        length = format_yaw(line, sizeof(line), latest, true);
+        if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) yaw_pending = false;
+    }
+    else if(header_pending && yaw_mode) {
+        length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu\r\n"
+            "yaw,index,first_us,last_us,attempts,rejected,limited,imu_age_us,motor_age_us,"
+            "q_min,q_max,e_min,e_max,goal_min,goal_max,cmd_min,cmd_max,rate_peak,roll_peak,pitch_peak,j00_min\r\n",
+            count, (unsigned long)overwritten);
+        if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) header_pending = false;
+    }
+    else if(header_pending && vib_mode) {
         length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu\r\n"
             "vib,imu_us,imu_seq,running,gx_urads,gy_urads,gz_urads,y_urad,r_urad,p_urad,cy_urad,cr_urad,cp_urad\r\n",
             count, (unsigned long)overwritten);
@@ -250,8 +302,9 @@ void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_
         if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) ++summary;
     }
     else if(remaining != 0u) {
-        length = vib_mode ? format_vibration(line, sizeof(line), &storage.vibration[cursor])
-                          : format_row(line, sizeof(line), &storage.events[cursor]);
+        if(yaw_mode) length = format_yaw(line, sizeof(line), &storage.yaw[cursor], false);
+        else if(vib_mode) length = format_vibration(line, sizeof(line), &storage.vibration[cursor]);
+        else length = format_row(line, sizeof(line), &storage.events[cursor]);
         if(length <= 0 || (size_t)length >= sizeof(line) || !write_line(line, (uint32_t)length)) return;
         cursor = (cursor + 1u) % (vib_mode ? TRACE_VIB_CAPACITY : TRACE_CAPACITY);
         --remaining;
@@ -304,6 +357,67 @@ static void trace_save(uint32_t ref_us, const GimbalMeasurement* measurement, co
 
 static long trace_microradians(float radians) {
     return isfinite(radians) && fabsf(radians) <= 2147.0f ? (long)(radians * 1.0e6f) : INT32_MIN;
+}
+
+static void trace_yaw_close(void) {
+    yaw_current.index = overwritten + count;
+    storage.yaw[head] = yaw_current;
+    head = (head + 1u) % TRACE_CAPACITY;
+    if(count < TRACE_CAPACITY) ++count;
+    else ++overwritten;
+    yaw_current = (YawRow){ 0 };
+    yaw_pending = true;
+}
+
+static void trace_yaw(uint32_t now_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
+                      const GimbalControl* control, bool rejected) {
+    YawRow* row = &yaw_current;
+    const GimbalAxisState* axis = &control->axis[GIMBAL_AXIS_YAW];
+    const GimbalMotorFeedback* motor = &motors[GIMBAL_AXIS_YAW];
+    float response = control->kinematics.angle_jacobian[GIMBAL_AXIS_YAW][GIMBAL_AXIS_YAW];
+    if(row->attempts && now_us - row->first_us >= TRACE_YAW_PERIOD_US) trace_yaw_close();
+    if(!row->attempts) {
+        row->first_us = now_us;
+        row->min_angle = row->max_angle = motor->position;
+        row->min_error = row->max_error = axis->error;
+        row->min_goal = row->max_goal = axis->filtered_goal;
+        row->min_command = row->max_command = axis->command;
+        row->min_response = response;
+    }
+    ++row->attempts;
+    if(rejected) ++row->rejected;
+    if(axis->rate_limited) ++row->limited;
+    row->last_us = now_us;
+    uint32_t imu_age = now_us - measurement->timestamp_us;
+    uint32_t motor_age = now_us - motor->rx_timestamp_us;
+    if(imu_age > row->imu_age_us) row->imu_age_us = imu_age;
+    if(motor_age > row->motor_age_us) row->motor_age_us = motor_age;
+    row->min_angle = fminf(row->min_angle, motor->position);
+    row->max_angle = fmaxf(row->max_angle, motor->position);
+    row->min_error = fminf(row->min_error, axis->error);
+    row->max_error = fmaxf(row->max_error, axis->error);
+    row->min_goal = fminf(row->min_goal, axis->filtered_goal);
+    row->max_goal = fmaxf(row->max_goal, axis->filtered_goal);
+    row->min_command = fminf(row->min_command, axis->command);
+    row->max_command = fmaxf(row->max_command, axis->command);
+    row->peak_rate = fmaxf(row->peak_rate, fabsf(axis->rate));
+    row->peak_roll = fmaxf(row->peak_roll, fabsf(motors[GIMBAL_AXIS_ROLL].position));
+    row->peak_pitch = fmaxf(row->peak_pitch, fabsf(motors[GIMBAL_AXIS_PITCH].position));
+    row->min_response = fminf(row->min_response, response);
+}
+
+static int format_yaw(char* text, size_t size, const YawRow* r, bool live) {
+    return snprintf(text, size, "%s,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,"
+        "%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld\r\n",
+        live ? "yaw_live" : "yaw", (unsigned long)r->index, (unsigned long)r->first_us, (unsigned long)r->last_us,
+        (unsigned long)r->attempts, (unsigned long)r->rejected, (unsigned long)r->limited,
+        (unsigned long)r->imu_age_us, (unsigned long)r->motor_age_us,
+        trace_microradians(r->min_angle), trace_microradians(r->max_angle),
+        trace_microradians(r->min_error), trace_microradians(r->max_error),
+        trace_microradians(r->min_goal), trace_microradians(r->max_goal),
+        trace_microradians(r->min_command), trace_microradians(r->max_command),
+        trace_microradians(r->peak_rate), trace_microradians(r->peak_roll),
+        trace_microradians(r->peak_pitch), trace_microradians(r->min_response));
 }
 
 static void trace_vibration(const GimbalMeasurement* m, const GimbalMotorFeedback* motors,

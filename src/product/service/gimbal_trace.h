@@ -64,6 +64,8 @@ void gimbal_trace_reset(void);
 void gimbal_trace_start(void);
 /** @brief 前台按 IMU 序号记录三轴校正角速度、反馈与外环指令，覆盖旧窗口 */
 void gimbal_trace_start_vibration(void);
+/** @brief 仅观测 YAW 外环尝试，分段在线输出并保留最近记录，不切换模式 */
+void gimbal_trace_start_yaw(void);
 /** @brief 开启高擎专用窗口，ops 在整个窗口内有效 */
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us);
 /** @brief 前台观察首次硬件取消，保留触发前后事件后停采，仍由 freeze 请求导出，ops 在整个窗口内有效 */
