@@ -250,8 +250,9 @@ bool dm_motor_parse_parameter_frame(uint32_t frame_id, const uint8_t data[DM_MOT
 
     can_id = (uint16_t)((uint16_t)data[0] | ((uint16_t)data[1] << 8));
     context = dm_motor_registry_find_by_can_id(&s_registry, can_id);
+    /* 状态帧的位置低字节同样可能是 0x33 或 0x55，参数应答还须匹配完整的电机 ID */
     if(context == 0 || context->master_id != (uint16_t)frame_id) {
-        return true;
+        return false;
     }
 
     protocol = dm_motor_get_protocol(context);

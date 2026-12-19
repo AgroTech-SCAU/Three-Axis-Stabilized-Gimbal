@@ -839,7 +839,9 @@ static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
     (void)hcan;
     (void)user;
 
-    if(header == NULL || data == NULL) {
+    if(header == NULL || data == NULL || header->IdType != FDCAN_STANDARD_ID ||
+       header->Identifier != DM_GIMBAL_MASTER_ID || header->RxFrameType != FDCAN_DATA_FRAME ||
+       header->FDFormat != FDCAN_CLASSIC_CAN || header->DataLength != FDCAN_DLC_BYTES_8) {
         return;
     }
 
@@ -854,7 +856,8 @@ static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
         return;
     }
 
-    if(dm_motor_parse_feedback_frame(header->Identifier, data, &feedback) == MOTOR_STATUS_OK &&
+    if((data[0] & 0x0Fu) == DM_GIMBAL_CAN_ID &&
+       dm_motor_parse_feedback_frame(header->Identifier, data, &feedback) == MOTOR_STATUS_OK &&
        feedback.id == (BusMotorId)DM_GIMBAL_LOGICAL_ID) {
         s_feedback_rx_us = delay_now_us();
         s_feedback_rx_ms = HAL_GetTick();
