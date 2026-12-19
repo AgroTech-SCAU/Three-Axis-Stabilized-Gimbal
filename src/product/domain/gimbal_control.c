@@ -115,12 +115,12 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         }
         uint32_t elapsed = now_us - axis->last_us;
         if(elapsed < tuning->period_us || axis->sequence == measurement->sequence ||
-           (i != GIMBAL_AXIS_YAW && motor[i].sequence == axis->feedback_sequence)) {
+           motor[i].sequence == axis->feedback_sequence) {
             continue; /* 已到期而反馈未到时，保留本次提交机会 */
         }
         axis->last_us = now_us;
         axis->sequence = measurement->sequence;
-        if(i == GIMBAL_AXIS_YAW) {
+        if(i == GIMBAL_AXIS_YAW && config->yaw_ff_gain > 0.0f) {
             gimbal_update_yaw_feedforward(state, config, elapsed);
             correction[i] += state->yaw_ff_position;
         }
