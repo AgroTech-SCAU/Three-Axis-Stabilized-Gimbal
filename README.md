@@ -40,7 +40,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 
 当前源码中，绿灯要求达妙回报失能状态，两台高擎各自的首次 STOP 经发送控制器确认发出后再取得本轴有效反馈，取消或发送结果不明时需要重试
 
-高擎反馈没有独立的失能确认位，绿灯不能替代实机检查，已烧录的 R6 存在 STOP 被取消后仍可亮绿灯的问题，R7 的修复和 R8 的退出观测尚未上板，详见[执行层实测](执行层实测.md)
+高擎反馈没有独立的失能确认位，绿灯不能替代实机检查，已烧录的 R6 存在 STOP 被取消后仍可亮绿灯的问题，R7 的修复、R8 的退出观测和 R9 的周期摘要优化尚未上板，详见[执行层实测](执行层实测.md)
 
 ## 切换
 
@@ -96,6 +96,8 @@ USART1 使用 921600 baud、8N1，命令以 LF 或 CRLF 结束
 | `help` | 列出命令 |
 
 日志整帧输出，首尾帧号一致，空间不足时整帧丢弃并计数
+
+R9 在提交本轮控制后，分 7 轮格式化同一拍的 1 Hz 周期摘要，帧头是快照时刻，显式 `status`、`timing`、WAIT 和 FAULT 仍立即处理，遇到抢占、日志切换或手动与故障状态变化时，未发送的旧摘要整帧丢弃一次，计入 `log_drop`，RAW 路径保持原样
 
 状态包括 `STARTING`、`RUN`、`RUN_WAIT`、`MANUAL_WAIT`、`MANUAL`、`REARMING`、`SAFE_STOP`
 
@@ -197,8 +199,10 @@ status
 ```powershell
 python tools/analyze_ht.py A.log --timeline A.csv --report A.json
 python tools/analyze_ht.py B.log --timeline B.csv --report B.json
+python -B tools/analyze_ht.py A.log --summary-log live.log --report timing.json
 ```
 
+- `--summary-log` 使用同一次启动的完整串口记录或其摘要帧头，`summary_timing` 以距离串口段峰值最近的高擎查询关联 HAL 毫秒和 DWT 微秒，窗口边缘 ±1 ms 的摘要单列为 `boundary_ms`，峰值区间两端各放宽 1 ms 只用来筛选相邻帧，避免跨复位或跨多圈拼接
 - `HT axis` 是从启动采集到冻结的统计，后面的分布只统计保留行，P95 使用最近秩法，比较时保持输入和窗口长度一致
 - `t_us` 相对启动采集的时刻，未知发帧事件仅按前台收集时刻排序，单次记录建议控制在一秒以内
 - JSON 的 `cancel_contexts` 按取消请求的 `request_us` 列出保留段前后 1 ms 的已知收发与取消，`nearby[].dt_us` 为相对偏移，发送取硬件帧起点，接收取 FIFO 读取时标，取消取请求时标，未知配对不参与
