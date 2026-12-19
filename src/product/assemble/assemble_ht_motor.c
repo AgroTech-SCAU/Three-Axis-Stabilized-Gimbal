@@ -520,9 +520,12 @@ bool assemble_ht_motor_get_feedback_snapshot_age(uint16_t id, BusMotorFeedback* 
 bool assemble_ht_motor_set_control_target(uint16_t id, float position, float speed, uint32_t timeout_ms) {
     uint8_t i=ht_motor_index_by_id(id);
     if(i>=HT_QUERY_AXIS_COUNT || !timeout_ms || !isfinite(position) || !isfinite(speed) || speed<=0) return false;
-    if(!assemble_ht_motor_set_target_position_speed(id,position,speed)) return false;
-    s_control_active[i]=true; s_control_speed[i]=speed;
-    s_control_ms[i]=HAL_GetTick(); s_control_timeout[i]=timeout_ms;
+    if(!assemble_ht_motor_set_target_position_speed(id, position, speed)) return false;
+    assemble_ht_position_tx_note();
+    s_control_active[i] = true;
+    s_control_speed[i] = speed;
+    s_control_ms[i] = HAL_GetTick();
+    s_control_timeout[i] = timeout_ms;
     return true;
 }
 void assemble_ht_motor_cancel_control(uint16_t id) {

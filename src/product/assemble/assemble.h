@@ -28,6 +28,8 @@ bool assemble_motor_slot_ready(void);
 bool assemble_periodic_slot_ready(GimbalAxis axis);
 /** @brief 仅在周期 MIT 或高擎查询成功入队后调用，停止和故障路径不参与等待 */
 void assemble_periodic_tx_note(GimbalAxis axis);
+/** @brief 前台在高擎位置与速度上限成功入队后记录短暂回包间隔，只影响周期 MIT */
+void assemble_ht_position_tx_note(void);
 /** @brief 采集期间按值复制一条查询或接收记录，队列满时累计丢弃数 */
 void assemble_trace_push(const GimbalTraceFrame* frame);
 SystemStatus assemble_gimbal(void);

@@ -25,6 +25,10 @@ static uint32_t last_motor_tx_us;
 #define DM_REPLY_GAP_US 350u
 static uint32_t periodic_tx_us;
 static bool periodic_is_yaw, periodic_pending;
+/* 10 ms 静止台架保留段中，高擎位置请求到同轴空帧最大 464 us */
+#define HT_POSITION_REPLY_GAP_US 500u
+static uint32_t ht_position_tx_us;
+static bool ht_position_pending;
 
 static volatile bool trace_active;
 static GimbalTraceFrame trace_frames[MOTOR_TRACE_DEPTH];
@@ -88,6 +92,10 @@ bool assemble_motor_slot_ready(void) {
 }
 
 bool assemble_periodic_slot_ready(GimbalAxis axis) {
+    if(axis == GIMBAL_AXIS_YAW && ht_position_pending) {
+        if(delay_now_us() - ht_position_tx_us < HT_POSITION_REPLY_GAP_US) return false;
+        ht_position_pending = false;
+    }
     if(!periodic_pending || periodic_is_yaw == (axis == GIMBAL_AXIS_YAW)) return true;
     uint32_t gap = periodic_is_yaw ? DM_REPLY_GAP_US : MOTOR_REPLY_GAP_US;
     if(delay_now_us() - periodic_tx_us < gap) return false;
@@ -99,6 +107,11 @@ void assemble_periodic_tx_note(GimbalAxis axis) {
     periodic_tx_us = last_motor_tx_us;
     periodic_is_yaw = axis == GIMBAL_AXIS_YAW;
     periodic_pending = true;
+}
+
+void assemble_ht_position_tx_note(void) {
+    ht_position_tx_us = last_motor_tx_us;
+    ht_position_pending = true;
 }
 
 bool assemble_trace_active(void) {
