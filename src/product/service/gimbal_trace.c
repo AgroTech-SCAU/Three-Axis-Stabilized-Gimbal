@@ -32,6 +32,8 @@ typedef struct {
     GimbalTracePeak loop, gap, imu_end, motor_bus, control, console;
     AxisStats axis[GIMBAL_AXIS_COUNT];
     uint32_t start, end, previous_begin, last_sequence;
+    uint32_t loops, gap_over_ms;
+    uint32_t imu_total, bus_total, control_total, console_total;
     bool has_begin, has_sample;
 } TraceWindow;
 
@@ -115,7 +117,16 @@ void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement,
 
 void gimbal_trace_loop(uint32_t begin, uint32_t imu_end, uint32_t bus, uint32_t control, uint32_t end) {
     if(!recording || !ht_mode || (!window.has_begin && (int32_t)(begin - window.start) < 0)) return;
-    if(window.has_begin) trace_peak(&window.gap, begin - window.previous_begin, begin);
+    if(window.has_begin) {
+        uint32_t gap = begin - window.previous_begin;
+        trace_peak(&window.gap, gap, begin);
+        if(gap > 1000u) ++window.gap_over_ms;
+    }
+    ++window.loops;
+    window.imu_total += imu_end - begin;
+    window.bus_total += bus - imu_end;
+    window.control_total += control - bus;
+    window.console_total += end - control;
     window.has_begin = true;
     window.previous_begin = begin;
     window.end = end;
@@ -241,9 +252,13 @@ static int format_summary(char* text, size_t size) {
 #define PEAK_ARGS(p) (unsigned long)(p).elapsed_us, (unsigned long)(p).at_us
     if(summary == 1u) {
         return snprintf(text, size, "HT peak_us loop=%lu@%lu gap=%lu@%lu imu=%lu@%lu bus=%lu@%lu "
-                        "control_tx=%lu@%lu console=%lu@%lu\r\n", PEAK_ARGS(window.loop),
+                        "control_tx=%lu@%lu console=%lu@%lu loops=%lu gap_over_1ms=%lu "
+                        "sum_imu=%lu sum_bus=%lu sum_control=%lu sum_console=%lu\r\n", PEAK_ARGS(window.loop),
                         PEAK_ARGS(window.gap), PEAK_ARGS(window.imu_end), PEAK_ARGS(window.motor_bus),
-                        PEAK_ARGS(window.control), PEAK_ARGS(window.console));
+                        PEAK_ARGS(window.control), PEAK_ARGS(window.console),
+                        (unsigned long)window.loops, (unsigned long)window.gap_over_ms,
+                        (unsigned long)window.imu_total, (unsigned long)window.bus_total,
+                        (unsigned long)window.control_total, (unsigned long)window.console_total);
     }
     if(summary == 2u) {
         return snprintf(text, size, "HT irq_us can_rx=%lu@%lu imu_dma=%lu@%lu mask=%lu@%lu\r\n",

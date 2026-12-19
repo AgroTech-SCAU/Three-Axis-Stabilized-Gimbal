@@ -6,6 +6,9 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
     GimbalConfig config = {
         .ops = ops,
         .motor_id = { GIMBAL_YAW_MOTOR_ID, GIMBAL_ROLL_MOTOR_ID, GIMBAL_PITCH_MOTOR_ID },
+#ifdef GIMBAL_PASSIVE_BENCH
+        .observe_only = true,
+#endif
         .hold_speed = 0.3f,
         .hold_period_ms = 10u,
         .hold_timeout_ms = 100u,

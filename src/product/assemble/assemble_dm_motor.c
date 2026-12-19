@@ -80,8 +80,13 @@ static const DmMotorConfig s_dm_config = {
     .firmware = {
         .major = DM_MOTOR_FIRMWARE_V4,
     },
+#ifdef GIMBAL_PASSIVE_BENCH
+    /* 台架从已释放的 MIT 模式采集，不写寄存器切换模式 */
+    .default_mode = DM_MOTOR_MODE_MIT,
+#else
     /* 先按当前已部署固件的 POS_VEL 模式发送清错/失能，再在运行握手中切换 MIT */
     .default_mode = DM_MOTOR_MODE_POS_VEL,
+#endif
 };
 
 /* 与成功示例一样，由 assemble 提供实例存储 */
@@ -826,6 +831,13 @@ static void dm_log_can_diagnostic(const char* action) {
 }
 
 static bool dm_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len) {
+#ifdef GIMBAL_PASSIVE_BENCH
+    static const uint8_t disable[] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFD };
+    static const uint8_t query[] = { DM_GIMBAL_CAN_ID, 0, 0xCC, 0, 0, 0, 0, 0 };
+    if(len != sizeof(disable) ||
+       !((id == DM_GIMBAL_CAN_ID && memcmp(data, disable, len) == 0) ||
+         (id == 0x7FFu && memcmp(data, query, len) == 0))) return false;
+#endif
     /* dm_ok 的 can_send() 始终发送 Classical CAN + BRS OFF */
     return can_send_classic(&hfdcan1, id, data, len) == STM32_HAL_CAN_OK;
 }

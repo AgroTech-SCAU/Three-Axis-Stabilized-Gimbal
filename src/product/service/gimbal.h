@@ -109,6 +109,7 @@ typedef struct {
     const GimbalPortOps* ops;
     GimbalControlConfig control;
     uint16_t motor_id[GIMBAL_AXIS_COUNT];
+    bool observe_only; /**< 诊断固件只允许释放和查询，忽略接管请求 */
     float hold_speed;
     uint32_t hold_period_ms;
     uint32_t hold_timeout_ms;

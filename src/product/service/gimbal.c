@@ -176,7 +176,13 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
     gimbal_state.initialized = true;
     gimbal_state.fault_axis = GIMBAL_AXIS_COUNT;
     gimbal_state.blocker = GIMBAL_CONTROL_IMU_INVALID;
-    log_info("GIMBAL starting; keep still");
+    if(config->observe_only) {
+        gimbal_enter_manual();
+        log_info("GIMBAL PASSIVE BENCH; disable and query only");
+    }
+    else {
+        log_info("GIMBAL starting; keep still");
+    }
     log_info("CONSOLE status | timing | trace on/ht/dump | log on/off | raw on/off | help");
     log_info("COORDINATES %s", config->control.coordinates_confirmed ? "CONFIRMED" : "PENDING");
     return GIMBAL_STATUS_OK;
@@ -291,7 +297,7 @@ bool gimbal_acknowledge_fault(void) {
 }
 
 bool gimbal_toggle_target_mode(void) {
-    if(!gimbal_state.initialized || gimbal_state.fault_latched) {
+    if(!gimbal_state.initialized || gimbal_config.observe_only || gimbal_state.fault_latched) {
         return false;
     }
     if(gimbal_state.running || gimbal_state.rearming) {

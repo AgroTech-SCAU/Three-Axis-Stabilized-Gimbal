@@ -604,6 +604,13 @@ static BspCanStatus ht_query_feedback(uint8_t idx, uint32_t now_ms, uint32_t due
 }
 
 static bool ht_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len) {
+#ifdef GIMBAL_PASSIVE_BENCH
+    static const uint8_t stop[] = { 0x01, 0, 0 };
+    static const uint8_t query[] = { 0x17, 0x01, 0, 0, 0, 0, 0, 0 };
+    if(id != (0x8000u | HT_PITCH_MOTOR_ID) && id != (0x8000u | HT_ROLL_MOTOR_ID)) return false;
+    if(!((len == sizeof(stop) && memcmp(data, stop, len) == 0) ||
+         (len == sizeof(query) && memcmp(data, query, len) == 0))) return false;
+#endif
     if(assemble_trace_active() && len <= sizeof(query_frame.data)) {
         query_frame.id = id;
         query_frame.extended = id > 0x7FFu;
