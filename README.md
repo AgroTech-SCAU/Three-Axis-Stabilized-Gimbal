@@ -4,7 +4,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 
 ## 使用
 
-**末次上板为 R12 手动启动对照版**　现场反馈 YAW 在这次扰动后能自行收敛，响应较慢，ROLL 快动跟随和到位超调仍待核对，普通构建保留原 YAW 增益，尚未通过整机验证
+**末次上板为 R12 手动启动对照版**　现场反馈 YAW 在这次扰动后能自行收敛，响应较慢，ROLL 与 PITCH 快动跟随、ROLL 到位超调仍待核对，普通构建保留原 YAW 增益，尚未通过整机验证
 
 普通构建上电会自动接管，下文描述既有行为，禁止手推平台、手持底座重现或用手制动，异常时从安全位置切断动力，绿灯和复位均不能代替动力隔离
 
@@ -93,6 +93,7 @@ USART1 使用 921600 baud、8N1，命令以 LF 或 CRLF 结束
 | `trace cancel` | 使用同一缓冲等待首次硬件取消，收集相邻事件后自动停采，仅收到 `trace dump` 才导出 |
 | `trace release` | 在 RUN 期间等待 PA15 请求退出，覆盖停止和维护重发，`trace dump` 读取，不切换模式 |
 | `trace yaw` | R10 按约 100 ms 汇总 YAW 外环，在线输出 `yaw_live`，`trace dump` 冻结并读取最近 512 段，不切换模式 |
+| `trace tilt` | R13 逐次记录 ROLL 和 PITCH 外环尝试与带符号的误差及反馈，合计保留 1024 行，R12 板上版本不支持 |
 | `trace vib` | 按 IMU 序号记录最近 1024 组三轴校正角速度、反馈和外环指令，由 `trace dump` 冻结和导出 |
 | `trace on` / `trace dump` | 开始记录最近 512 个控制提交和周期 MIT 发送事件，冻结记录后按时间顺序导出 CSV |
 | `log on` / `log off` | 开关 1 Hz 摘要 |
@@ -278,6 +279,23 @@ python -B tools/analyze_yaw.py wire.csv --base-stop-us 6100000 --until-us 740000
 - `delta_deg` 为末位置减首位置，`integral_deg` 为回包速度的梯形积分，`residual_deg` 为前者减后者，均以度计
 - `breaks` 统计段内相邻配对之间的可疑间隔，包括中间有未配对的 MIT 或使能回包、间隔非正或达到两个名义发送周期即 6 ms，任何一项出现或有效点不足两个时，本段比较结果为 `null`
 - 仅当位移绝对值超过两个位置码且积分绝对值超过一个速度码乘以时长时，`direction` 才分为 `same` 或 `opposite`，其余为 `small`，以上不判断实际丢帧、传感器时延或机械失稳
+
+### R13 双轴跟随与收敛记录
+
+`trace tilt` 与原采集模式互斥，允许手动状态预先开启，只在 ROLL 或 PITCH 提交外环目标时复制数据，已有记录后离开增稳即停采，`trace dump` 可提前冻结或重复导出，主控掉电后缓存失效
+
+两轴共用 1024 行，每轴约 100 Hz 时合计可保留约 5.12 s，约 50 Hz 时为 10.24 s，按实际时标计算时长，`overwritten` 标记被覆盖的行数，采集时无逐行串口输出
+
+```powershell
+python -B tools/analyze_tilt.py capture.log --report tilt.json --timeline tilt.csv
+```
+
+- `axis` 为逻辑轴号 1 ROLL、2 PITCH，与电机 ID 分开，`ref_us` 为控制快照时标，`event_us` 为提交返回后的时标，`imu_us` 与 `rx_us` 标记姿态采样与电机接收，均为 MCU 微秒
+- `error_urad` 为持有姿态减实测姿态的有符号误差，`rate_urads` 为外环使用的欧拉角速度，`q_urad`、`v_urads` 为关节位置与驱动器回报速度，`encoder_dps` 仅用同轴连续序号的位置差与接收时差计算
+- `filtered_urad` 为限步前的滤波目标，`base_urad` 为限速起点，`cmd_urad` 为本次提交候选，单位均为 µrad，`limited` 为步长限制标志，`accepted` 为本次软件提交结果，`previous_cancelled` 为前次位置帧已确认取消，同一取消可能跨多次拒绝
+- `limited_accepted` 统计软件已接受且受步长限制的次数，`peak_abs_base_minus_q_deg` 只说明限速起点与实测关节角的最大差值，软件接受与硬件发送、驱动器实际运动分别核对
+- 可选 `--base-stop-us` 必须来自独立记录并已对齐到主控微秒时钟，仅按 `imu_us` 选取停后样本，`first_opposite_imu_us` 为相对首个停后误差首次异号的样本时标，`peak_opposite_abs_error_deg` 为后续异号样本的最大绝对值，首样本为零或没有异号时返回 `null`
+- 误差反号可能含噪声或后续新扰动，判断到位超调前需确认只有一次停止、样本覆盖完整且无后续输入，未提供停止时标不计算停后指标
 
 ## 结构
 
