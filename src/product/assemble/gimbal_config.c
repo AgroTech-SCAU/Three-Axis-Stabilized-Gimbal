@@ -1,5 +1,9 @@
 #include "gimbal_config.h"
 
+#if defined(GIMBAL_YAW_UNITY_BENCH) && (!defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH))
+#error "GIMBAL_YAW_UNITY_BENCH requires the manual bench profile"
+#endif
+
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
 
 GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
@@ -46,7 +50,12 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .min_angle = -0.785398163f,
                     .max_angle = 0.785398163f,
                     .protocol_limit = 12.5f,
+#ifdef GIMBAL_YAW_UNITY_BENCH
+                    /* 水平静止底座下，位置项抵消本轴位移，保留陀螺阻尼 */
+                    .kp = 1.0f,
+#else
                     .kp = 3.0f,
+#endif
                     .kd = 0.03f,
                     .deadband = 0.000745329f,
                     .error_power = 1.0f,
