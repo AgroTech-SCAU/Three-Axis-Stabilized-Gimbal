@@ -12,6 +12,8 @@
 #define TRACE_SUMMARY_LINES 6u
 #define TRACE_CANCEL_TAIL_US 20000u
 #define TRACE_CANCEL_TAIL_ROWS 64u
+#define TRACE_RELEASE_TAIL_US 150000u
+#define TRACE_RELEASE_TAIL_ROWS (TRACE_CAPACITY - 64u)
 
 typedef struct {
     uint32_t ref_us, imu_us, imu_sequence;
@@ -39,7 +41,9 @@ typedef struct {
     uint32_t loops, gap_over_ms;
     uint32_t imu_total, bus_total, control_total, console_total;
     uint32_t trigger_ref_us, trigger_row;
-    bool has_begin, has_sample, watch_cancel, triggered;
+    uint32_t manual_ready_us;
+    bool has_begin, has_sample, watch_cancel, watch_release, triggered;
+    bool manual_ready, interrupted;
 } TraceWindow;
 
 typedef struct {
@@ -102,6 +106,29 @@ void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us) {
 void gimbal_trace_start_cancel(const GimbalTraceOps* ops, uint32_t now_us) {
     gimbal_trace_start_ht(ops, now_us);
     window.watch_cancel = true;
+}
+
+void gimbal_trace_start_release(const GimbalTraceOps* ops, uint32_t now_us) {
+    gimbal_trace_start_ht(ops, now_us);
+    window.watch_release = true;
+}
+
+void gimbal_trace_release_requested(uint32_t now_us) {
+    if(!recording || !ht_mode || !window.watch_release || window.triggered) return;
+    window.triggered = true;
+    window.trigger_ref_us = now_us;
+    window.trigger_row = overwritten + count;
+    window.end = now_us;
+}
+
+void gimbal_trace_release_state(uint32_t now_us, bool manual, bool ready) {
+    if(!recording || !ht_mode || !window.watch_release || !window.triggered) return;
+    window.end = now_us;
+    if(!manual || (window.manual_ready && !ready)) window.interrupted = true;
+    if(manual && ready && !window.manual_ready && !window.interrupted) {
+        window.manual_ready = true;
+        window.manual_ready_us = now_us;
+    }
 }
 
 void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasurement* measurement,
@@ -182,8 +209,11 @@ void gimbal_trace_loop(uint32_t begin, uint32_t imu_end, uint32_t bus, uint32_t 
     trace_peak(&window.control, control - bus, control);
     trace_peak(&window.console, end - control, end);
     /* 一轮收集完整再停，不在控制过程中启动串口导出 */
-    if(window.triggered && (end - window.trigger_ref_us >= TRACE_CANCEL_TAIL_US ||
-                            overwritten + count - window.trigger_row >= TRACE_CANCEL_TAIL_ROWS)) {
+    if(!window.triggered) return;
+    /* 退出窗口覆盖 100 ms 维护重发，突发事件接近环容量时优先留下首批 STOP */
+    uint32_t tail_us = window.watch_release ? TRACE_RELEASE_TAIL_US : TRACE_CANCEL_TAIL_US;
+    uint32_t tail_rows = window.watch_release ? TRACE_RELEASE_TAIL_ROWS : TRACE_CANCEL_TAIL_ROWS;
+    if(end - window.trigger_ref_us >= tail_us || overwritten + count - window.trigger_row >= tail_rows) {
         trace_stop();
     }
 }
@@ -328,14 +358,20 @@ static int format_row(char* text, size_t size, const TraceRow* r) {
 static int format_summary(char* text, size_t size) {
     const GimbalTraceBus* bus = &window.bus;
     if(summary == 0u) {
-        return snprintf(text, size, "HT bus start_us=%lu end_us=%lu stamps=%u queued=%lu confirmed=%lu cancelled=%lu "
-                        "loss_events=%lu conflicts=%lu dropped=%lu free=%lu tec=%lu rec=%lu recoveries=%lu watch_cancel=%u\r\n",
+        int n = snprintf(text, size, "HT bus start_us=%lu end_us=%lu stamps=%u queued=%lu confirmed=%lu cancelled=%lu "
+                        "loss_events=%lu conflicts=%lu dropped=%lu free=%lu tec=%lu rec=%lu recoveries=%lu watch_cancel=%u",
                         (unsigned long)window.start, (unsigned long)window.end, (unsigned)bus->available,
                         (unsigned long)bus->queued, (unsigned long)bus->confirmed,
                         (unsigned long)bus->cancelled, (unsigned long)bus->lost,
                         (unsigned long)bus->conflicts, (unsigned long)bus->dropped, (unsigned long)bus->fifo_free,
                         (unsigned long)bus->tx_errors, (unsigned long)bus->rx_errors, (unsigned long)bus->recoveries,
                         (unsigned)window.watch_cancel);
+        if(n <= 0 || (size_t)n >= size) return -1;
+        if(!window.watch_release) return n + snprintf(text + n, size - n, "\r\n");
+        return n + snprintf(text + n, size - n, " watch_release=1 release_seen=%u release_us=%lu "
+            "manual_ready=%u manual_us=%lu interrupted=%u\r\n", (unsigned)window.triggered,
+            (unsigned long)window.trigger_ref_us, (unsigned)window.manual_ready,
+            (unsigned long)window.manual_ready_us, (unsigned)window.interrupted);
     }
 #define PEAK_ARGS(p) (unsigned long)(p).elapsed_us, (unsigned long)(p).at_us
     if(summary == 1u) {

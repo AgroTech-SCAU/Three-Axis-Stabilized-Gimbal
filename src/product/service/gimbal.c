@@ -186,7 +186,7 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
     else {
         log_info("GIMBAL starting; keep still");
     }
-    log_info("CONSOLE status | timing | trace on/ht/cancel/vib/dump | log on/off | raw on/off | help");
+    log_info("CONSOLE status | timing | trace on/ht/cancel/release/vib/dump | log on/off | raw on/off | help");
     log_info("COORDINATES %s", config->control.coordinates_confirmed ? "CONFIRMED" : "PENDING");
     return GIMBAL_STATUS_OK;
 }
@@ -276,6 +276,8 @@ void gimbal_process(void) {
                             GIMBAL_AXIS_YAW, tx == GIMBAL_TX_QUEUED ? TRACE_MIT_QUEUED : TRACE_MIT_BUSY, tx_position);
     }
     gimbal_trace_collect(now_us, &measurement, gimbal_state.motor, &gimbal_state.control);
+    gimbal_trace_release_state(after_control_us, gimbal_state.manual,
+                               gimbal_state.motors_released && !gimbal_state.fault && !gimbal_state.fault_latched);
     gimbal_process_console();
     gimbal_write_telemetry(now_us);
     gimbal_trace_drain(after_control_us, gimbal_config.ops->write_console);
@@ -306,6 +308,7 @@ bool gimbal_toggle_target_mode(void) {
         return false;
     }
     if(gimbal_state.running || gimbal_state.rearming) {
+        if(gimbal_state.running) gimbal_trace_release_requested(delay_now_us());
         gimbal_enter_manual();
         return true;
     }
@@ -980,6 +983,13 @@ static void gimbal_handle_console_line(void) {
         gimbal_trace_start_cancel(gimbal_config.ops->trace, delay_now_us());
         log_info("TRACE CANCEL recording");
     }
+    else if(strcmp(console_line, "trace release") == 0) {
+        if(gimbal_state.running) {
+            gimbal_trace_start_release(gimbal_config.ops->trace, delay_now_us());
+            log_info("TRACE RELEASE recording");
+        }
+        else log_info("TRACE RELEASE requires RUN");
+    }
     else if(strcmp(console_line, "trace vib") == 0) {
         gimbal_trace_start_vibration();
         log_info("TRACE VIB recording");
@@ -988,7 +998,7 @@ static void gimbal_handle_console_line(void) {
         gimbal_trace_freeze();
     }
     else if(strcmp(console_line, "help") == 0) {
-        log_info("COMMANDS status | timing | trace on/ht/cancel/vib/dump | log on/off | raw on/off | help");
+        log_info("COMMANDS status | timing | trace on/ht/cancel/release/vib/dump | log on/off | raw on/off | help");
         if(gimbal_config.boot_mode == GIMBAL_BOOT_OBSERVE)
             log_info("PASSIVE BENCH; no motor enable or control targets");
         else if(gimbal_config.boot_mode == GIMBAL_BOOT_MANUAL)

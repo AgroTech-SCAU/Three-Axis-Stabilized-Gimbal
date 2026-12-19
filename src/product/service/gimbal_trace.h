@@ -68,6 +68,12 @@ void gimbal_trace_start_vibration(void);
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us);
 /** @brief 前台观察首次硬件取消，保留触发前后事件后停采，仍由 freeze 请求导出，ops 在整个窗口内有效 */
 void gimbal_trace_start_cancel(const GimbalTraceOps* ops, uint32_t now_us);
+/** @brief 前台等待本次增稳退出，保留首次释放和维护重发，ops 在整个窗口内有效 */
+void gimbal_trace_start_release(const GimbalTraceOps* ops, uint32_t now_us);
+/** @brief 前台在 PA15 退出增稳并提交首条失能指令前记录时标，不触发模式切换 */
+void gimbal_trace_release_requested(uint32_t now_us);
+/** @brief 每轮控制后记录手动模式与绿灯的逻辑条件，不能证明实际卸力 */
+void gimbal_trace_release_state(uint32_t now_us, bool manual, bool ready);
 /** @brief 在一轮控制结束后消费总线快照，按 IMU 序号累计运行期统计 */
 void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                           const GimbalControl* control);
