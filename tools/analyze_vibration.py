@@ -61,7 +61,42 @@ def gyro_bands(time, values):
     }
 
 
-def analyze(path):
+def command_cycles(time, raw, column, period_ms):
+    """按外环指令变化切分相邻周期，在同一相位网格比较正向与反向的陀螺基波"""
+    if np.any(raw[:, column] == MISSING):
+        return None
+    steps = np.diff(raw[:, column])
+    edges = np.flatnonzero(steps) + 1
+    starts, ends = edges[:-1], edges[1:]
+    duration_us = np.rint(1e6 * (time[ends] - time[starts]))
+    # 只取起始变化至少一个高擎位置码、间距接近名义周期的区间
+    keep = ((np.abs(steps[starts - 1]) >= math.tau * 1e6 / 10000)
+            & (np.abs(duration_us - period_ms * 1000) <= period_ms * 200))
+    positive = steps[starts[keep] - 1] > 0
+    info = {"intervals": len(starts), "used": len(positive), "positive": int(positive.sum()),
+            "negative": int((~positive).sum())}
+    if not len(positive):
+        return info
+    phase = np.arange(period_ms) / period_ms
+    grid = time[starts[keep], None] + (time[ends[keep]] - time[starts[keep]])[:, None] * phase
+    basis = np.exp(-2j * math.pi * phase)
+    for col, key in enumerate(("gyro_x", "gyro_y", "gyro_z"), start=3):
+        values = np.interp(grid, time, np.degrees(raw[:, col] * 1e-6))
+        values -= values.mean(axis=1, keepdims=True)
+        harmonic = math.sqrt(2) * (values @ basis) / period_ms
+        signed = harmonic * np.where(positive, 1, -1)
+        separation = None
+        if positive.any() and (~positive).any():
+            a, b = harmonic[positive].mean(), harmonic[~positive].mean()
+            if min(abs(a), abs(b)) > 1e-9:
+                separation = float(abs(np.angle(a * b.conjugate(), deg=True)))
+        info[key] = {"mean_rms_dps": float(abs(harmonic.mean())),
+                     "signed_mean_rms_dps": float(abs(signed.mean())),
+                     "direction_phase_deg": separation}
+    return info
+
+
+def analyze(path, ht_period_ms=None):
     time, raw, overwritten = read_samples(path)
     run = raw[:, 2]
     if not np.all(run == run[0]):
@@ -84,6 +119,12 @@ def analyze(path):
             signs = np.sign(changes[changes != 0])
             info["command_changes"] = len(signs)
             info["sign_reversals"] = int(np.count_nonzero(np.diff(signs)))
+    if ht_period_ms is not None:
+        if ht_period_ms not in (10, 20):
+            raise ValueError("高擎名义周期仅支持 10 或 20 ms")
+        result["ht_period_ms"] = ht_period_ms
+        result["command_cycles"] = {AXES[i]: command_cycles(time, raw, 9+i, ht_period_ms)
+                                    for i in (1, 2)} if run[0] else None
     return result
 
 
@@ -91,11 +132,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--ht-period-ms", type=int, choices=(10, 20), help="按高擎名义周期比较指令正反向的陀螺波形")
     args = parser.parse_args()
     if args.report and args.report.resolve() == args.log.resolve():
         parser.error("输出不能覆盖原始记录")
     try:
-        data = json.dumps(analyze(args.log), indent=2, allow_nan=False)
+        data = json.dumps(analyze(args.log, args.ht_period_ms), indent=2, allow_nan=False)
         if args.report:
             args.report.write_text(data + "\n", encoding="utf-8")
         print(data)
