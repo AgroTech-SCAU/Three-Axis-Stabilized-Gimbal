@@ -191,6 +191,9 @@ bool dm_motor_parse_parameter_frame(uint32_t frame_id, const uint8_t data[DM_MOT
  */
 BusMotorStatus dm_motor_invalidate_mode_confirmation(BusMotorId motor_id);
 
+/** @brief 仅提交一次失能帧，不等待回包或帧间延时，调用方负责调度间隔与确认 */
+BusMotorStatus dm_motor_queue_disable(BusMotorId motor_id);
+
 /**
  * @brief 清除指定达妙电机错误
  * @param motor_id 业务逻辑电机 ID

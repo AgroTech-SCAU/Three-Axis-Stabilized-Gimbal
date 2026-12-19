@@ -29,8 +29,7 @@
 #define DM_CAN_DIAG_LOG_PERIOD_MS 1000u
 #define DM_TARGET_TX_PERIOD_US 3000u
 #define DM_TARGET_TX_RETRY_US  1000u
-#define DM_RELEASE_RETRY_MS 100u
-#define DM_RELEASE_QUERY_MS 20u
+#define DM_RELEASE_PERIOD_MS 20u
 #define DM_RELEASE_FEEDBACK_MAX_AGE_MS 200u
 #define DM_RESUME_FEEDBACK_MAX_AGE_MS 20u
 #define DM_RESUME_FEEDBACK_TIMEOUT_MS 200u
@@ -64,7 +63,6 @@ static BusMotorStatus dm_send_impedance_target(float position, float velocity);
 static void dm_record_target_sent(float position, uint32_t now_us);
 static bool dm_enter_mit_reference(void);
 static void dm_process_released(uint32_t now_ms);
-static bool dm_request_feedback(void);
 static void dm_process_resume(uint32_t now_ms);
 static void dm_abort_resume(const char* reason);
 static void dm_try_enter_ready(uint32_t now_ms, const BusMotorFeedback* feedback);
@@ -118,10 +116,10 @@ static bool s_release_requested, s_release_command_sent, s_rearm_pending;
 static bool s_resume_limits_valid;
 static float s_resume_min_position, s_resume_max_position;
 static uint32_t s_release_feedback_sequence;
-static uint32_t s_last_release_tx_ms, s_last_release_query_ms;
+static uint32_t s_last_release_tx_ms;
 static uint32_t s_resume_started_ms, s_resume_stage_ms, s_resume_last_tx_ms;
 static uint32_t s_resume_feedback_sequence;
-static bool s_resume_query_sent;
+static bool s_resume_disable_sent;
 static const char* s_resume_wait_reason;
 static float s_target_position = 0.0f;
 static float s_last_sent_target;
@@ -199,10 +197,10 @@ SystemStatus assemble_dm_motor(void) {
     s_release_requested = s_release_command_sent = s_rearm_pending = false;
     s_resume_limits_valid = false;
     s_release_feedback_sequence = 0u;
-    s_last_release_tx_ms = s_last_release_query_ms = now_ms;
+    s_last_release_tx_ms = now_ms;
     s_resume_started_ms = s_resume_stage_ms = s_resume_last_tx_ms = now_ms;
     s_resume_feedback_sequence = 0u;
-    s_resume_query_sent = false;
+    s_resume_disable_sent = false;
     s_resume_wait_reason = "mode";
     s_target_position = 0.0f;
     s_last_target_attempt_us = delay_now_us();
@@ -455,8 +453,7 @@ void assemble_dm_motor_set_released(bool released) {
     if(released) {
         s_release_command_sent = false;
         s_release_feedback_sequence = s_feedback_sequence;
-        s_last_release_tx_ms = now - DM_RELEASE_RETRY_MS;
-        s_last_release_query_ms = now - DM_RELEASE_QUERY_MS;
+        s_last_release_tx_ms = now - DM_RELEASE_PERIOD_MS;
         s_runtime_state = DM_RUNTIME_RELEASED;
         dm_process_released(now);
     }
@@ -464,7 +461,7 @@ void assemble_dm_motor_set_released(bool released) {
         s_runtime_state = DM_RUNTIME_WAIT_AUTO_MODE;
         s_resume_started_ms = s_resume_stage_ms = now;
         s_resume_last_tx_ms = now - DM_RESUME_RETRY_MS;
-        s_resume_query_sent = false;
+        s_resume_disable_sent = false;
         s_resume_wait_reason = "mode";
         log_info("DM resume mode");
         s_auto_mode_start_ms = now;
@@ -488,28 +485,14 @@ bool assemble_dm_motor_is_released(void) {
 }
 
 static void dm_process_released(uint32_t now_ms) {
-    if(!can_tx_ready(&hfdcan1))
-        return;
-    if((uint32_t)(now_ms - s_last_release_tx_ms) >= DM_RELEASE_RETRY_MS) {
-        uint32_t sequence = s_feedback_sequence;
-        s_last_release_tx_ms = now_ms;
-        if(bus_motor.basic.disable((BusMotorId)DM_GIMBAL_LOGICAL_ID) == MOTOR_STATUS_OK &&
-           !s_release_command_sent) {
-            s_release_feedback_sequence = sequence;
-            s_release_command_sent = true;
-        }
+    /* 本机 0xCC 回包与 MIT 方向相反，释放期间只用 0xFD 返回的失能位置 */
+    if(!can_tx_ready(&hfdcan1) || now_ms - s_last_release_tx_ms < DM_RELEASE_PERIOD_MS) return;
+    uint32_t sequence = s_feedback_sequence;
+    s_last_release_tx_ms = now_ms;
+    if(dm_motor_queue_disable(DM_GIMBAL_LOGICAL_ID) == MOTOR_STATUS_OK && !s_release_command_sent) {
+        s_release_feedback_sequence = sequence;
+        s_release_command_sent = true;
     }
-    if((uint32_t)(now_ms - s_last_release_query_ms) >= DM_RELEASE_QUERY_MS) {
-        s_last_release_query_ms = now_ms;
-        (void)dm_request_feedback();
-    }
-}
-
-static bool dm_request_feedback(void) {
-    /* 官方 motor-sdk 的 0xCC 状态读取，失能时也更新角度 */
-    const uint8_t request[8] = { DM_GIMBAL_CAN_ID & 0xFFu,
-                                 (DM_GIMBAL_CAN_ID >> 8) & 0xFFu, 0xCCu, 0u, 0u, 0u, 0u, 0u };
-    return dm_motor_can_send(0x7FFu, request, sizeof(request));
 }
 
 static void dm_abort_resume(const char* reason) {
@@ -559,13 +542,13 @@ static void dm_process_resume(uint32_t now_ms) {
             dm_abort_resume("mode timeout");
             return;
         }
-        /* ACK 前的角度不可接管，先查询并等待新序号 */
+        /* 仅用 MIT 模式确认后的失能回包预置位置，避免跨反馈来源接管 */
         s_resume_feedback_sequence = s_feedback_sequence;
         s_resume_stage_ms = now_ms;
         s_runtime_state = DM_RUNTIME_WAIT_RESUME_FEEDBACK;
         s_resume_wait_reason = "position feedback";
-        s_last_release_query_ms = now_ms;
-        s_resume_query_sent = dm_request_feedback();
+        s_last_release_tx_ms = now_ms;
+        s_resume_disable_sent = dm_motor_queue_disable(DM_GIMBAL_LOGICAL_ID) == MOTOR_STATUS_OK;
         log_info("DM resume wait position");
         return;
     }
@@ -574,10 +557,14 @@ static void dm_process_resume(uint32_t now_ms) {
         dm_abort_resume(s_resume_wait_reason);
         return;
     }
-    if((uint32_t)(now_ms - s_last_release_query_ms) >= DM_RELEASE_QUERY_MS) {
-        s_last_release_query_ms = now_ms;
-        if(dm_request_feedback())
-            s_resume_query_sent = true;
+    if(s_runtime_state == DM_RUNTIME_WAIT_RESUME_FEEDBACK &&
+       now_ms - s_last_release_tx_ms >= DM_RELEASE_PERIOD_MS) {
+        s_last_release_tx_ms = now_ms;
+        uint32_t before = s_feedback_sequence;
+        if(dm_motor_queue_disable(DM_GIMBAL_LOGICAL_ID) == MOTOR_STATUS_OK && !s_resume_disable_sent) {
+            s_resume_feedback_sequence = before;
+            s_resume_disable_sent = true;
+        }
     }
     key = __get_PRIMASK();
     __disable_irq();
@@ -590,7 +577,7 @@ static void dm_process_resume(uint32_t now_ms) {
         dm_abort_resume("motor fault");
         return;
     }
-    if(!valid || !s_resume_query_sent || age > DM_RESUME_FEEDBACK_MAX_AGE_MS)
+    if(!valid || !s_resume_disable_sent || age > DM_RESUME_FEEDBACK_MAX_AGE_MS)
         return;
     if((int32_t)(sequence - (s_runtime_state == DM_RUNTIME_WAIT_RESUME_FEEDBACK ? s_resume_feedback_sequence : s_enable_feedback_sequence)) <= 0)
         return;
@@ -605,7 +592,6 @@ static void dm_process_resume(uint32_t now_ms) {
         return;
     s_resume_last_tx_ms = now_ms;
     if(s_runtime_state == DM_RUNTIME_WAIT_RESUME_FEEDBACK && current.error_code != 0x00u) {
-        (void)bus_motor.basic.disable((BusMotorId)DM_GIMBAL_LOGICAL_ID);
         s_resume_wait_reason = "disabled feedback";
         return;
     }
@@ -631,7 +617,6 @@ static void dm_process_resume(uint32_t now_ms) {
         s_runtime_state = DM_RUNTIME_WAIT_FEEDBACK;
         s_resume_stage_ms = HAL_GetTick();
         s_resume_last_tx_ms = s_resume_stage_ms - DM_RESUME_RETRY_MS;
-        s_last_release_query_ms = s_resume_stage_ms - DM_RELEASE_QUERY_MS;
         s_resume_wait_reason = "enabled feedback";
         log_info("DM resume wait enabled");
         return;
@@ -833,10 +818,7 @@ static void dm_log_can_diagnostic(const char* action) {
 static bool dm_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len) {
 #ifdef GIMBAL_PASSIVE_BENCH
     static const uint8_t disable[] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFD };
-    static const uint8_t query[] = { DM_GIMBAL_CAN_ID, 0, 0xCC, 0, 0, 0, 0, 0 };
-    if(len != sizeof(disable) ||
-       !((id == DM_GIMBAL_CAN_ID && memcmp(data, disable, len) == 0) ||
-         (id == 0x7FFu && memcmp(data, query, len) == 0))) return false;
+    if(id != DM_GIMBAL_CAN_ID || len != sizeof(disable) || memcmp(data, disable, len) != 0) return false;
 #endif
     /* dm_ok 的 can_send() 始终发送 Classical CAN + BRS OFF */
     return can_send_classic(&hfdcan1, id, data, len) == STM32_HAL_CAN_OK;

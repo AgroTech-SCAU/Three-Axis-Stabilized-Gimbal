@@ -56,9 +56,10 @@ static BusMotorStatus dm_motor_send_frame_delayed(const DmMotorProtocolFrame* fr
  * @brief 发送达妙特殊控制命令
  * @param context 电机实例
  * @param command 特殊控制命令
+ * @param wait 是否在成功入队后保留同步帧间等待
  * @return 电机状态码
  */
-static BusMotorStatus dm_motor_send_special(DmMotorInstance* context, DmMotorSpecialCommand command);
+static BusMotorStatus dm_motor_send_special(DmMotorInstance* context, DmMotorSpecialCommand command, bool wait);
 
 /**
  * @brief 切换达妙电机硬件模式
@@ -275,6 +276,12 @@ BusMotorStatus dm_motor_invalidate_mode_confirmation(BusMotorId motor_id) {
     return MOTOR_STATUS_OK;
 }
 
+BusMotorStatus dm_motor_queue_disable(BusMotorId motor_id) {
+    DmMotorInstance* context = dm_motor_registry_find_by_motor_id(&s_registry, motor_id);
+    if(context == NULL) return MOTOR_STATUS_NOT_FOUND;
+    return dm_motor_send_special(context, DM_MOTOR_SPECIAL_DISABLE, false);
+}
+
 /**
  * @brief 清除指定达妙电机错误
  */
@@ -285,7 +292,7 @@ BusMotorStatus dm_motor_clear_error(BusMotorId motor_id) {
         return MOTOR_STATUS_NOT_FOUND;
     }
 
-    return dm_motor_send_special(context, DM_MOTOR_SPECIAL_CLEAR_ERROR);
+    return dm_motor_send_special(context, DM_MOTOR_SPECIAL_CLEAR_ERROR, true);
 }
 
 /**
@@ -298,7 +305,7 @@ BusMotorStatus dm_motor_save_zero(BusMotorId motor_id) {
         return MOTOR_STATUS_NOT_FOUND;
     }
 
-    return dm_motor_send_special(context, DM_MOTOR_SPECIAL_SAVE_ZERO);
+    return dm_motor_send_special(context, DM_MOTOR_SPECIAL_SAVE_ZERO, true);
 }
 
 /**
@@ -477,7 +484,7 @@ static BusMotorStatus dm_motor_send_frame_delayed(const DmMotorProtocolFrame* fr
 /**
  * @brief 发送达妙特殊控制命令
  */
-static BusMotorStatus dm_motor_send_special(DmMotorInstance* context, DmMotorSpecialCommand command) {
+static BusMotorStatus dm_motor_send_special(DmMotorInstance* context, DmMotorSpecialCommand command, bool wait) {
     DmMotorProtocolFrame frame;
     const DmMotorProtocol* protocol;
     BusMotorStatus status;
@@ -496,7 +503,7 @@ static BusMotorStatus dm_motor_send_special(DmMotorInstance* context, DmMotorSpe
         return status;
     }
 
-    return dm_motor_send_frame_delayed(&frame);
+    return wait ? dm_motor_send_frame_delayed(&frame) : dm_motor_send_frame(&frame);
 }
 
 /**
@@ -588,10 +595,10 @@ static BusMotorStatus dm_motor_driver_basic(uint16_t instance, BusMotorBasicActi
 
     switch(action) {
         case BUS_MOTOR_BASIC_ENABLE:
-            return dm_motor_send_special(context, DM_MOTOR_SPECIAL_ENABLE);
+            return dm_motor_send_special(context, DM_MOTOR_SPECIAL_ENABLE, true);
 
         case BUS_MOTOR_BASIC_DISABLE:
-            return dm_motor_send_special(context, DM_MOTOR_SPECIAL_DISABLE);
+            return dm_motor_send_special(context, DM_MOTOR_SPECIAL_DISABLE, true);
 
         case BUS_MOTOR_BASIC_STOP:
             context->velocity = 0.0f;
