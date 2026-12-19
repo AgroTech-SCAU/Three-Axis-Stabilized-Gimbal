@@ -22,6 +22,14 @@ def delta(new, old):
     return ((new - old + (1 << 31)) & MASK) - (1 << 31)
 
 
+def dm_speed_code(data):
+    return data[3] * 16 + (data[4] >> 4)
+
+
+def dm_speed_rad_s(code):
+    return code * 90 / 4095 - 45
+
+
 def read_dump(path, summaries_out=None):
     text = path.read_text(encoding="utf-8-sig", errors="replace")
     starts = list(re.finditer(r"TRACE count=(\d+) overwritten=(\d+)", text))
@@ -164,7 +172,7 @@ def annotate_frames(rows):
                 raise ValueError("达妙状态帧长度或电机 ID 不符")
             r["dm_status"] = data[0] >> 4
             r["dm_position_rad"] = int.from_bytes(data[1:3], "big") * 25 / 65535 - 12.5
-            r["dm_speed_rad_s"] = (data[3] * 16 + (data[4] >> 4)) * 90 / 4095 - 45
+            r["dm_speed_rad_s"] = dm_speed_rad_s(dm_speed_code(data))
             if previous and delta(r["rx_seq"], previous["rx_seq"]) == 1:
                 dt = r["t_us"] - previous["t_us"]
                 if dt > 0:

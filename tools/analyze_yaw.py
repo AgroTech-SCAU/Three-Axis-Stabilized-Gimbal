@@ -6,14 +6,23 @@ import json
 import math
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
-from analyze_ht import AXES, HT_POSITION_RAD
+from analyze_ht import AXES, HT_POSITION_RAD, dm_speed_code, dm_speed_rad_s
 from compare_can import RX, read_wire
 
 
 # 仅 P_des 变化，V_des、Kp、Kd、T_ff 固定，排除握手、参数和其他控制模式
 MIT_SUFFIX = bytes.fromhex("7FF0100107FF")
+MIT_PERIOD_US = 3000
 FIELDS = ("mit", *AXES)
+
+
+class YawSample(NamedTuple):
+    position_code: int
+    speed_code: int
+    request: int
+    unmatched: int
 
 
 def position_deg(code):
@@ -32,7 +41,33 @@ def movement(values):
             "peak_to_peak_deg": high - low if gaps else None}
 
 
-def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None):
+def check_velocity(points, samples):
+    """只比较分段内同一组回包，不向边界外推，不插值跨越可疑间隔"""
+    breaks = 0
+    twice_area = 0
+    for (left, _), (right, _) in zip(points, points[1:]):
+        a, b = samples[left], samples[right]
+        dt = right - left
+        if b.request != a.request + 1 or b.unmatched != a.unmatched or not 0 < dt < 2 * MIT_PERIOD_US:
+            breaks += 1
+            continue
+        # 速度零点是 2047.5 码，先用整数累计两倍梯形面积，单位为码乘微秒
+        twice_area += (a.speed_code + b.speed_code - 4095) * dt
+    if breaks or len(points) < 2:
+        return {"breaks": breaks, "delta_deg": None, "integral_deg": None,
+                "residual_deg": None, "direction": None}
+    first, last = points[0][0], points[-1][0]
+    change = samples[last].position_code - samples[first].position_code
+    displacement = math.degrees(change * 25 / 65535)
+    integral = math.degrees(twice_area * 45 / 4095 * 1e-6)
+    direction = "small"
+    if abs(change) > 2 and abs(twice_area) > 2 * (last - first):
+        direction = "same" if change * twice_area > 0 else "opposite"
+    return {"breaks": 0, "delta_deg": displacement, "integral_deg": integral,
+            "residual_deg": displacement - integral, "direction": direction}
+
+
+def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None, check_speed=False):
     frames = read_wire(path)
     start, end = frames[0][0], frames[-1][0]
     if bin_ms <= 0:
@@ -45,6 +80,7 @@ def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None):
     anchor = start if base_stop_us is None else base_stop_us
     width = bin_ms * 1000
     bins = defaultdict(lambda: defaultdict(list))
+    samples = {}
     counts = Counter()
     pending = None
     segment = 0
@@ -67,11 +103,15 @@ def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None):
             if len(data) != 8 or data[0] != 0x11:
                 counts["other_response"] += 1
                 segment += 1
-            elif pending is None or not 0 < t - pending < 3000:
+            elif pending is None or not 0 < t - pending < MIT_PERIOD_US:
                 counts["unmatched_enabled"] += 1
             else:
                 counts["paired"] += 1
                 bins[segment, index]["YAW"].append((t, position_deg(data[1:3])))
+                if check_speed:
+                    # 成功配对须晚于请求，下一次配对必定有新的回包时标
+                    samples[t] = YawSample(int.from_bytes(data[1:3], "big"), dm_speed_code(data),
+                                           counts["mit"], counts["unmatched_enabled"])
             pending = None
         elif key in RX and len(data) == 8 and data[:2] == b"\x27\x01":
             value = int.from_bytes(data[2:4], "little", signed=True) * HT_POSITION_RAD
@@ -84,11 +124,15 @@ def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None):
             raise ValueError("时间线不能覆盖原始抓包")
         with timeline.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
-            writer.writerow(("time_us", "from_stop_us", "segment", "index", "signal", "position_deg"))
+            header = ("time_us", "from_stop_us", "segment", "index", "signal", "position_deg")
+            writer.writerow(header + (("feedback_speed_deg_s",) if check_speed else ()))
             for (part, index), signals in sorted(bins.items()):
                 for stamp, name, value in sorted((t, name, x) for name, points in signals.items() for t, x in points):
                     offset = stamp - anchor if base_stop_us is not None else ""
-                    writer.writerow((stamp, offset, part, index, name, value))
+                    row = [stamp, offset, part, index, name, value]
+                    if check_speed:
+                        row.append(math.degrees(dm_speed_rad_s(samples[stamp].speed_code)) if name == "YAW" else "")
+                    writer.writerow(row)
     rows = []
     for (segment, index), values in sorted(bins.items()):
         if not values["mit"] and not values["YAW"]:
@@ -98,6 +142,8 @@ def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None):
                      "bin_end_exclusive_us": min(left + width, cutoff),
                      "near_limit_requests": sum(abs(x) >= 44.95 for _, x in values["mit"]),
                      **{name: movement(values[name]) for name in FIELDS}})
+        if check_speed:
+            rows[-1]["YAW"]["velocity_check"] = check_velocity(values["YAW"], samples)
     return {"source": path.name, "first_us": start, "last_us": end,
             "base_stop_us": base_stop_us, "until_exclusive_us": cutoff, "bin_ms": bin_ms,
             "counts": dict(counts), "mit_without_pair": counts["mit"] - counts["paired"], "bins": rows}
@@ -110,6 +156,7 @@ def main():
     parser.add_argument("--until-us", type=int, help="干预等事件的起始时刻，不计入该时刻及以后的帧")
     parser.add_argument("--bin-ms", type=int, default=250)
     parser.add_argument("--timeline", type=Path, help="可选的逐帧位置时间线")
+    parser.add_argument("--check-speed", action="store_true", help="比较 YAW 回包位移与速度积分并在时间线补充速度")
     parser.add_argument("--report", required=True, type=Path)
     args = parser.parse_args()
     if args.report.resolve() == args.wire.resolve():
@@ -117,7 +164,7 @@ def main():
     try:
         if args.timeline and args.timeline.resolve() == args.report.resolve():
             raise ValueError("时间线与报告需要不同的文件名")
-        result = analyze(args.wire, args.base_stop_us, args.until_us, args.bin_ms, args.timeline)
+        result = analyze(args.wire, args.base_stop_us, args.until_us, args.bin_ms, args.timeline, args.check_speed)
         args.report.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except (OSError, ValueError) as error:
         parser.error(str(error))
