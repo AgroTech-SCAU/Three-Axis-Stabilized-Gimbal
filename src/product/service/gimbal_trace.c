@@ -10,6 +10,8 @@
 #define TRACE_DRAIN_PERIOD_US 5000u
 #define TRACE_VIB_CAPACITY 1024u
 #define TRACE_SUMMARY_LINES 6u
+#define TRACE_CANCEL_TAIL_US 20000u
+#define TRACE_CANCEL_TAIL_ROWS 64u
 
 typedef struct {
     uint32_t ref_us, imu_us, imu_sequence;
@@ -36,7 +38,8 @@ typedef struct {
     uint32_t start, end, previous_begin, last_sequence;
     uint32_t loops, gap_over_ms;
     uint32_t imu_total, bus_total, control_total, console_total;
-    bool has_begin, has_sample;
+    uint32_t trigger_ref_us, trigger_row;
+    bool has_begin, has_sample, watch_cancel, triggered;
 } TraceWindow;
 
 typedef struct {
@@ -96,6 +99,11 @@ void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us) {
     if(ops) ops->begin();
 }
 
+void gimbal_trace_start_cancel(const GimbalTraceOps* ops, uint32_t now_us) {
+    gimbal_trace_start_ht(ops, now_us);
+    window.watch_cancel = true;
+}
+
 void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasurement* measurement,
                          const GimbalMotorFeedback* motors, const GimbalControl* control,
                          GimbalAxis axis, GimbalTraceEvent event, float target) {
@@ -143,6 +151,11 @@ void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement,
             AxisStats* stats = &window.axis[frame.axis];
             ++stats->cancelled;
             stats->last_cancel = frame;
+            if(window.watch_cancel && !window.triggered) {
+                window.triggered = true;
+                window.trigger_ref_us = ref_us;
+                window.trigger_row = overwritten + count + 1u;
+            }
         }
         trace_save(ref_us, measurement, motors, control, &frame, control->axis[frame.axis].command);
     }
@@ -168,6 +181,11 @@ void gimbal_trace_loop(uint32_t begin, uint32_t imu_end, uint32_t bus, uint32_t 
     trace_peak(&window.motor_bus, bus - imu_end, bus);
     trace_peak(&window.control, control - bus, control);
     trace_peak(&window.console, end - control, end);
+    /* 一轮收集完整再停，不在控制过程中启动串口导出 */
+    if(window.triggered && (end - window.trigger_ref_us >= TRACE_CANCEL_TAIL_US ||
+                            overwritten + count - window.trigger_row >= TRACE_CANCEL_TAIL_ROWS)) {
+        trace_stop();
+    }
 }
 
 void gimbal_trace_freeze(void) {
@@ -311,12 +329,13 @@ static int format_summary(char* text, size_t size) {
     const GimbalTraceBus* bus = &window.bus;
     if(summary == 0u) {
         return snprintf(text, size, "HT bus start_us=%lu end_us=%lu stamps=%u queued=%lu confirmed=%lu cancelled=%lu "
-                        "loss_events=%lu conflicts=%lu dropped=%lu free=%lu tec=%lu rec=%lu recoveries=%lu\r\n",
+                        "loss_events=%lu conflicts=%lu dropped=%lu free=%lu tec=%lu rec=%lu recoveries=%lu watch_cancel=%u\r\n",
                         (unsigned long)window.start, (unsigned long)window.end, (unsigned)bus->available,
                         (unsigned long)bus->queued, (unsigned long)bus->confirmed,
                         (unsigned long)bus->cancelled, (unsigned long)bus->lost,
                         (unsigned long)bus->conflicts, (unsigned long)bus->dropped, (unsigned long)bus->fifo_free,
-                        (unsigned long)bus->tx_errors, (unsigned long)bus->rx_errors, (unsigned long)bus->recoveries);
+                        (unsigned long)bus->tx_errors, (unsigned long)bus->rx_errors, (unsigned long)bus->recoveries,
+                        (unsigned)window.watch_cancel);
     }
 #define PEAK_ARGS(p) (unsigned long)(p).elapsed_us, (unsigned long)(p).at_us
     if(summary == 1u) {
