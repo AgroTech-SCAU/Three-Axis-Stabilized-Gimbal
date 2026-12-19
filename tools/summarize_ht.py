@@ -87,7 +87,8 @@ def summarize(paths):
             if any(k in r for r in data):
                 info["abs_" + k] = distribution(abs(r[k]) for r in data if k in r)
         for k in ("rx_gap_us", "tx_to_rx_us", "queue_us", "age_us", "imu_age_us",
-                  "command_gap_us", "query_tx_gap_us", "target_tx_gap_us", "mit_tx_gap_us"):
+                  "command_gap_us", "query_tx_gap_us", "target_tx_gap_us", "mit_tx_gap_us",
+                  "target_to_empty_us", "interposed_mit_us"):
             if any(k in r for r in data):
                 info[k] = distribution(r[k] for r in data if k in r)
     return result

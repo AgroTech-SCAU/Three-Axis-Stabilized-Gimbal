@@ -102,6 +102,8 @@ def annotate_frames(rows):
     pending = {}
     previous_ht = {}
     previous_tx = {}
+    target_tx = {}
+    last_mit_us = None
     previous = None
     for r in rows:
         axis = r["axis"]
@@ -113,6 +115,19 @@ def annotate_frames(rows):
                 pending[axis] = r
             else:
                 pending.pop(axis, None)
+        # 只匹配高擎目标后同轴紧邻的零长度帧，不推断它是驱动器执行确认
+        if axis and r["event"] in (5, 6, 7, 8, 9, 13):
+            start = target_tx.pop(axis, None)
+            if (start is not None and r["event"] == 7 and r["dlc"] == 0
+                    and int(r["id"], 16) == (0x800 if axis == 1 else 0x200)
+                    and 0 < r["t_us"] - start < HT_PERIOD_US):
+                r["target_to_empty_us"] = r["t_us"] - start
+                if last_mit_us is not None and start < last_mit_us < r["t_us"]:
+                    r["interposed_mit_us"] = last_mit_us - start
+            if r["event"] == 8 and r["action"] == "target":
+                target_tx[axis] = r["t_us"]
+        if not axis and r["event"] == 8 and r["action"] == "mit":
+            last_mit_us = r["t_us"]
         if r["event"] == 5:
             data = bytes.fromhex(r["data"])
             if not axis or r["dlc"] != 8 or data[:2] != b"\x27\x01":
@@ -226,6 +241,7 @@ def make_report(rows, bus, overwritten, summaries):
         stats = {k: None if v == -2147483648 else v for k, v in stats.items()}
         info = report["axes"][name] = {"window": stats}
         for field in ("rx_gap_us", "tx_to_rx_us", "queue_us", "command_gap_us", "age_us", "imu_age_us",
+                      "target_to_empty_us", "interposed_mit_us",
                       "step_urad", "dv_rad_s", "dm_position_rad", "dm_speed_rad_s", "dm_integral_residual_rad",
                       "mit_position_rad", "mit_tx_gap_us", "query_tx_gap_us", "target_tx_gap_us",
                       "ht_position_rad", "ht_speed_rad_s", "ht_position_delta_rad", "ht_integral_residual_rad",
@@ -272,6 +288,10 @@ def analyze_axis(axis, rows):
                 accepted += 1
                 misses += waiting
                 waiting = 1
+        if "target_to_empty_us" in r:
+            metrics["target_to_empty_us"].append(r["target_to_empty_us"])
+            if "interposed_mit_us" in r:
+                metrics["interposed_mit_us"].append(r["interposed_mit_us"])
         if event in (5, 10):
             if "tx_to_rx_us" in r:
                 metrics["tx_to_rx_us"].append(r["tx_to_rx_us"])
