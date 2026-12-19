@@ -8,6 +8,7 @@
 
 #define TRACE_CAPACITY 512u
 #define TRACE_DRAIN_PERIOD_US 5000u
+#define TRACE_VIB_CAPACITY 1024u
 #define TRACE_SUMMARY_LINES 6u
 
 typedef struct {
@@ -37,11 +38,22 @@ typedef struct {
     bool has_begin, has_sample;
 } TraceWindow;
 
-static TraceRow rows[TRACE_CAPACITY];
+typedef struct {
+    uint32_t imu_us, sequence;
+    float gyro[GIMBAL_AXIS_COUNT], position[GIMBAL_AXIS_COUNT], command[GIMBAL_AXIS_COUNT];
+    bool running;
+} VibrationRow;
+
+/* 两类采集互斥，逐样本记录复用原有 RAM */
+static union {
+    TraceRow events[TRACE_CAPACITY];
+    VibrationRow vibration[TRACE_VIB_CAPACITY];
+} storage;
+_Static_assert(sizeof(storage.vibration) <= sizeof(storage.events), "trace RAM budget");
 static TraceWindow window;
 static unsigned head, count, cursor, remaining, summary;
 static uint32_t overwritten, last_drain_us;
-static bool recording, draining, header_pending, ht_mode;
+static bool recording, draining, header_pending, ht_mode, vib_mode;
 
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
@@ -50,6 +62,9 @@ static void trace_stop(void);
 static void trace_peak(GimbalTracePeak* peak, uint32_t elapsed, uint32_t at);
 static void trace_save(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                        const GimbalControl* control, const GimbalTraceFrame* frame, float target);
+static void trace_vibration(const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
+                            const GimbalControl* control);
+static int format_vibration(char* text, size_t size, const VibrationRow* row);
 static int format_summary(char* text, size_t size);
 static int format_row(char* text, size_t size, const TraceRow* row);
 
@@ -59,12 +74,18 @@ void gimbal_trace_reset(void) {
     trace_stop();
     head = count = cursor = remaining = summary = 0u;
     overwritten = last_drain_us = 0u;
-    recording = draining = header_pending = ht_mode = false;
+    recording = draining = header_pending = ht_mode = vib_mode = false;
 }
 
 void gimbal_trace_start(void) {
     gimbal_trace_reset();
     recording = true;
+}
+
+void gimbal_trace_start_vibration(void) {
+    gimbal_trace_start();
+    vib_mode = true;
+    window.has_sample = false;
 }
 
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us) {
@@ -77,14 +98,19 @@ void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us) {
 void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasurement* measurement,
                          const GimbalMotorFeedback* motors, const GimbalControl* control,
                          GimbalAxis axis, GimbalTraceEvent event, float target) {
-    if(!recording || (ht_mode && axis == GIMBAL_AXIS_YAW)) return;
+    if(!recording || vib_mode || (ht_mode && axis == GIMBAL_AXIS_YAW)) return;
     GimbalTraceFrame frame = { .event_us = event_us, .axis = axis, .event = event };
     trace_save(ref_us, measurement, motors, control, &frame, target);
 }
 
 void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                           const GimbalControl* control) {
-    if(!recording || !ht_mode) return;
+    if(!recording) return;
+    if(vib_mode) {
+        trace_vibration(measurement, motors, control);
+        return;
+    }
+    if(!ht_mode) return;
     window.end = ref_us;
     if(control->running && measurement->valid && (!window.has_sample || window.last_sequence != measurement->sequence)) {
         const float angle[] = { measurement->yaw, measurement->roll, measurement->pitch };
@@ -139,7 +165,8 @@ void gimbal_trace_loop(uint32_t begin, uint32_t imu_end, uint32_t bus, uint32_t 
 
 void gimbal_trace_freeze(void) {
     trace_stop();
-    cursor = (head + TRACE_CAPACITY - count) % TRACE_CAPACITY;
+    unsigned capacity = vib_mode ? TRACE_VIB_CAPACITY : TRACE_CAPACITY;
+    cursor = (head + capacity - count) % capacity;
     remaining = count;
     summary = 0u;
     header_pending = draining = true;
@@ -150,7 +177,13 @@ void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_
     last_drain_us = now_us;
     char line[448];
     int length;
-    if(header_pending) {
+    if(header_pending && vib_mode) {
+        length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu\r\n"
+            "vib,imu_us,imu_seq,running,gx_urads,gy_urads,gz_urads,y_urad,r_urad,p_urad,cy_urad,cr_urad,cp_urad\r\n",
+            count, (unsigned long)overwritten);
+        if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) header_pending = false;
+    }
+    else if(header_pending) {
         length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu\r\n"
             "%s,event_us,ref_us,event,axis,imu_seq,imu_us,y_seq,y_us,r_seq,r_us,p_seq,p_us,q_urad,target_urad,ff_urad,aligned%s\r\n",
             count, (unsigned long)overwritten, ht_mode ? "ht" : "trace",
@@ -162,9 +195,10 @@ void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_
         if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) ++summary;
     }
     else if(remaining != 0u) {
-        length = format_row(line, sizeof(line), &rows[cursor]);
+        length = vib_mode ? format_vibration(line, sizeof(line), &storage.vibration[cursor])
+                          : format_row(line, sizeof(line), &storage.events[cursor]);
         if(length <= 0 || (size_t)length >= sizeof(line) || !write_line(line, (uint32_t)length)) return;
-        cursor = (cursor + 1u) % TRACE_CAPACITY;
+        cursor = (cursor + 1u) % (vib_mode ? TRACE_VIB_CAPACITY : TRACE_CAPACITY);
         --remaining;
     }
     else {
@@ -186,7 +220,7 @@ static void trace_peak(GimbalTracePeak* peak, uint32_t elapsed, uint32_t at) {
 
 static void trace_save(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                        const GimbalControl* control, const GimbalTraceFrame* frame, float target) {
-    TraceRow* row = &rows[head];
+    TraceRow* row = &storage.events[head];
     GimbalAxis axis = frame->axis;
     row->frame = *frame;
     row->ref_us = ref_us;
@@ -215,6 +249,33 @@ static void trace_save(uint32_t ref_us, const GimbalMeasurement* measurement, co
 
 static long trace_microradians(float radians) {
     return isfinite(radians) && fabsf(radians) <= 2147.0f ? (long)(radians * 1.0e6f) : INT32_MIN;
+}
+
+static void trace_vibration(const GimbalMeasurement* m, const GimbalMotorFeedback* motors,
+                            const GimbalControl* control) {
+    if(!m->valid || (window.has_sample && m->sequence == window.last_sequence)) return;
+    window.last_sequence = m->sequence;
+    window.has_sample = true;
+    VibrationRow* row = &storage.vibration[head];
+    row->imu_us = m->timestamp_us;
+    row->sequence = m->sequence;
+    row->running = control->running;
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        row->gyro[i] = m->gyro[i];
+        row->position[i] = motors[i].ready ? motors[i].position : NAN;
+        row->command[i] = control->running ? control->axis[i].command : NAN;
+    }
+    head = (head + 1u) % TRACE_VIB_CAPACITY;
+    if(count < TRACE_VIB_CAPACITY) ++count;
+    else ++overwritten;
+}
+
+static int format_vibration(char* text, size_t size, const VibrationRow* r) {
+    return snprintf(text, size, "vib,%lu,%lu,%u,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld\r\n",
+        (unsigned long)r->imu_us, (unsigned long)r->sequence, (unsigned)r->running,
+        trace_microradians(r->gyro[0]), trace_microradians(r->gyro[1]), trace_microradians(r->gyro[2]),
+        trace_microradians(r->position[0]), trace_microradians(r->position[1]), trace_microradians(r->position[2]),
+        trace_microradians(r->command[0]), trace_microradians(r->command[1]), trace_microradians(r->command[2]));
 }
 
 static int format_row(char* text, size_t size, const TraceRow* r) {

@@ -186,7 +186,7 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
     else {
         log_info("GIMBAL starting; keep still");
     }
-    log_info("CONSOLE status | timing | trace on/ht/dump | log on/off | raw on/off | help");
+    log_info("CONSOLE status | timing | trace on/ht/vib/dump | log on/off | raw on/off | help");
     log_info("COORDINATES %s", config->control.coordinates_confirmed ? "CONFIRMED" : "PENDING");
     return GIMBAL_STATUS_OK;
 }
@@ -976,11 +976,15 @@ static void gimbal_handle_console_line(void) {
         gimbal_trace_start_ht(gimbal_config.ops->trace, delay_now_us());
         log_info("TRACE HT recording");
     }
+    else if(strcmp(console_line, "trace vib") == 0) {
+        gimbal_trace_start_vibration();
+        log_info("TRACE VIB recording");
+    }
     else if(strcmp(console_line, "trace dump") == 0) {
         gimbal_trace_freeze();
     }
     else if(strcmp(console_line, "help") == 0) {
-        log_info("COMMANDS status | timing | trace on/ht/dump | log on/off | raw on/off | help");
+        log_info("COMMANDS status | timing | trace on/ht/vib/dump | log on/off | raw on/off | help");
         if(gimbal_config.boot_mode == GIMBAL_BOOT_OBSERVE)
             log_info("PASSIVE BENCH; no motor enable or control targets");
         else if(gimbal_config.boot_mode == GIMBAL_BOOT_MANUAL)

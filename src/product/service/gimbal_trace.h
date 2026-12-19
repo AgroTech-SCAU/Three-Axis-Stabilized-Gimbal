@@ -62,6 +62,8 @@ typedef struct {
 void gimbal_trace_reset(void);
 /** @brief 前台开始一轮新的环形采集，覆盖旧记录 */
 void gimbal_trace_start(void);
+/** @brief 前台按 IMU 序号记录三轴校正角速度、反馈与外环指令，覆盖旧窗口 */
+void gimbal_trace_start_vibration(void);
 /** @brief 开启高擎专用窗口，ops 在整个窗口内有效 */
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us);
 /** @brief 在一轮控制结束后消费总线快照，按 IMU 序号累计运行期统计 */
