@@ -24,6 +24,13 @@
 #define HT_CAN_DIAG_LOG_PERIOD_MS   1000u
 #define HT_TWO_PI                   6.28318530717958647692f
 
+typedef enum {
+    HT_STOP_IDLE,
+    HT_STOP_QUEUED,
+    HT_STOP_RETRY,
+    HT_STOP_SENT,
+} HtStopState;
+
 static HtQuerySchedule s_schedule;
 static BspCanStatus last_submit;
 static GimbalTraceFrame query_frame;
@@ -40,7 +47,8 @@ static bool s_control_active[HT_QUERY_AXIS_COUNT];
 static float s_control_speed[HT_QUERY_AXIS_COUNT];
 static uint32_t s_control_ms[HT_QUERY_AXIS_COUNT], s_control_timeout[HT_QUERY_AXIS_COUNT];
 static uint32_t s_cancel_attempt_ms[HT_QUERY_AXIS_COUNT];
-static bool s_stop_command_sent[HT_QUERY_AXIS_COUNT];
+static HtStopState s_stop_state[HT_QUERY_AXIS_COUNT];
+static BspCanTxReceipt s_stop_receipt[HT_QUERY_AXIS_COUNT];
 static bool s_release_requested[HT_QUERY_AXIS_COUNT];
 static uint32_t s_last_release_tx_ms[HT_QUERY_AXIS_COUNT];
 static volatile uint32_t s_feedback_sequence[HT_QUERY_AXIS_COUNT];
@@ -77,6 +85,8 @@ static bool ht_ready_queries_can_alternate(void);
 static void ht_query_next_ready_motor(uint32_t now_ms);
 static BspCanStatus ht_query_feedback(uint8_t idx, uint32_t now_ms, uint32_t due_ms);
 static void ht_handle_can_recovery(uint32_t now_ms);
+static void ht_poll_stop(uint8_t idx);
+static void ht_submit_stop(uint8_t idx, uint32_t now_ms);
 static void ht_process_released(uint8_t idx, uint32_t now_ms);
 static void ht_log_can_diagnostic(const char* action, uint16_t id, BusMotorStatus motor_status, uint32_t now_ms);
 
@@ -130,7 +140,7 @@ SystemStatus assemble_ht_motor(void) {
         s_control_speed[i] = 0.0f;
         s_control_ms[i] = s_control_timeout[i] = s_cancel_attempt_ms[i] = 0u;
         s_feedback_sequence[i] = s_stop_feedback_sequence[i] = 0u;
-        s_stop_command_sent[i] = false;
+        s_stop_state[i] = HT_STOP_IDLE;
         s_release_requested[i] = false;
         s_last_release_tx_ms[i] = 0u;
         s_discovery_logged[i] = false;
@@ -190,6 +200,7 @@ void assemble_ht_motor_process(void) {
     uint8_t i;
 
     ht_handle_can_recovery(now);
+    for(i = 0u; i < HT_QUERY_AXIS_COUNT; ++i) ht_poll_stop(i);
     bool alternate_queries = ht_ready_queries_can_alternate();
     for(uint8_t k=0; k<HT_QUERY_AXIS_COUNT; ++k) {
         if(s_control_active[k] && (uint32_t)(now-s_control_ms[k])>s_control_timeout[k])
@@ -238,17 +249,13 @@ void assemble_ht_motor_process(void) {
             continue;
         }
 
-        /* Only command stop after the node has proved it is alive */
-        if(can_tx_ready(&hfdcan1) && !s_release_requested[i] && !s_stop_command_sent[i]) {
-            status = ht_motor_instance.stop(s_ht_motor_ids[i]);
-            if(status != MOTOR_STATUS_OK) {
-                ht_log_can_diagnostic("safe stop", s_ht_motor_ids[i], status, now);
-                continue;
+        /* 首次停止立即提交，硬件确认之前不让普通查询推进释放状态 */
+        if(s_stop_state[i] != HT_STOP_SENT) {
+            if(!s_release_requested[i] && s_stop_state[i] != HT_STOP_QUEUED && can_tx_ready(&hfdcan1) &&
+               (s_stop_state[i] != HT_STOP_RETRY || assemble_motor_slot_ready())) {
+                ht_submit_stop(i, now);
+                s_schedule.axis[i].last_attempt_ms = now;
             }
-            /* Enqueue success is not a stop acknowledgement. Require a later reply */
-            s_stop_feedback_sequence[i] = s_feedback_sequence[i];
-            s_stop_command_sent[i] = true;
-            s_schedule.axis[i].last_attempt_ms = now;
             continue;
         }
 
@@ -308,7 +315,7 @@ void assemble_ht_motor_set_released(uint16_t id, bool released) {
     if(!released) {
         uint32_t key = __get_PRIMASK();
         __disable_irq();
-        bool stopped = s_stop_command_sent[idx] && s_feedback_seen[idx] &&
+        bool stopped = s_stop_state[idx] == HT_STOP_SENT && s_feedback_seen[idx] &&
             (int32_t)(s_feedback_sequence[idx] - s_stop_feedback_sequence[idx]) > 0;
         __set_PRIMASK(key);
         /* 接受已确认停止后的恢复请求，瞬时反馈年龄交给上层等待 */
@@ -322,7 +329,7 @@ void assemble_ht_motor_set_released(uint16_t id, bool released) {
     s_control_ms[idx] = s_control_timeout[idx] = 0u;
     s_last_target_tx_ms[idx] = 0u;
     if(released) {
-        s_stop_command_sent[idx] = false;
+        s_stop_state[idx] = HT_STOP_IDLE;
         s_last_release_tx_ms[idx] = now - HT_DISCOVERY_MAX_PERIOD_MS;
         s_schedule.axis[idx].last_attempt_ms = now - HT_FEEDBACK_PERIOD_MS;
         ht_process_released(idx, now);
@@ -334,8 +341,8 @@ bool assemble_ht_motor_is_released(uint16_t id) {
     if(idx >= HT_QUERY_AXIS_COUNT) return false;
     uint32_t key = __get_PRIMASK();
     __disable_irq();
-    /* HT 无扭矩状态位，仅确认 STOP 已提交且收到后续反馈 */
-    bool released = s_release_requested[idx] && s_stop_command_sent[idx] &&
+    /* HT 无扭矩状态位，仅确认 STOP 已发出且收到后续反馈 */
+    bool released = s_release_requested[idx] && s_stop_state[idx] == HT_STOP_SENT &&
         s_feedback_seen[idx] &&
         (int32_t)(s_feedback_sequence[idx] - s_stop_feedback_sequence[idx]) > 0 &&
         (uint32_t)(HAL_GetTick() - s_last_feedback_seen_ms[idx]) <= HT_FEEDBACK_STALE_TIMEOUT_MS &&
@@ -490,7 +497,7 @@ bool assemble_ht_motor_read_feedback(uint16_t id, MotorExecutionFeedback* sample
     uint32_t key = __get_PRIMASK();
     __disable_irq();
     bool seen = s_feedback_seen[i];
-    bool confirmed = seen && s_stop_command_sent[i] && s_feedback_sequence[i] != s_stop_feedback_sequence[i];
+    bool confirmed = seen && s_stop_state[i] == HT_STOP_SENT && s_feedback_sequence[i] != s_stop_feedback_sequence[i];
     sample->age_ms = seen ? HAL_GetTick() - s_last_feedback_seen_ms[i] : UINT32_MAX;
     sample->rx_timestamp_us = s_feedback_rx_us[i];
     sample->sequence = s_feedback_sequence[i];
@@ -548,26 +555,46 @@ static uint8_t ht_motor_index_by_id(uint16_t id) {
     return HT_QUERY_AXIS_COUNT;
 }
 
-static void ht_process_released(uint8_t idx, uint32_t now_ms) {
-    uint32_t period = ht_feedback_is_fresh(idx) ?
-        HT_RELEASE_RETRY_MS : s_discovery_period_ms[idx];
-    if((uint32_t)(now_ms - s_last_release_tx_ms[idx]) < period || !can_tx_ready(&hfdcan1)) return;
-    if(s_stop_command_sent[idx] && !assemble_motor_slot_ready()) return;
-    uint32_t sequence = s_feedback_sequence[idx];
-    s_last_release_tx_ms[idx] = now_ms;
+static void ht_poll_stop(uint8_t idx) {
+    if(s_stop_state[idx] != HT_STOP_QUEUED) return;
+    BspCanTxState state = can_tx_state(&hfdcan1, s_stop_receipt[idx]);
+    if(state == BSP_CAN_TX_PENDING) return;
+    if(state == BSP_CAN_TX_TRANSMITTED) {
+        /* 只接受确认发出后新到的反馈，不把入队期间的回包当成释放凭据 */
+        s_stop_feedback_sequence[idx] = s_feedback_sequence[idx];
+        s_stop_state[idx] = HT_STOP_SENT;
+    }
+    else {
+        s_stop_state[idx] = HT_STOP_RETRY;
+    }
+}
+
+static void ht_submit_stop(uint8_t idx, uint32_t now_ms) {
     BusMotorStatus status = ht_motor_instance.stop(s_ht_motor_ids[idx]);
     if(status != MOTOR_STATUS_OK) {
-        ht_log_can_diagnostic("release", s_ht_motor_ids[idx], status, now_ms);
+        if(s_stop_state[idx] != HT_STOP_SENT) s_stop_state[idx] = HT_STOP_RETRY;
+        ht_log_can_diagnostic("stop", s_ht_motor_ids[idx], status, now_ms);
     }
-    else if(!s_stop_command_sent[idx]) {
-        s_stop_feedback_sequence[idx] = sequence;
-        s_stop_command_sent[idx] = true;
+    else if(s_stop_state[idx] != HT_STOP_SENT) {
+        s_stop_receipt[idx] = can_last_tx_receipt(&hfdcan1);
+        s_stop_state[idx] = HT_STOP_QUEUED;
     }
+}
+
+static void ht_process_released(uint8_t idx, uint32_t now_ms) {
+    HtStopState state = s_stop_state[idx];
+    if(state == HT_STOP_QUEUED || !can_tx_ready(&hfdcan1)) return;
+    uint32_t period = ht_feedback_is_fresh(idx) ?
+        (state == HT_STOP_RETRY ? 1u : HT_RELEASE_RETRY_MS) : s_discovery_period_ms[idx];
+    if((uint32_t)(now_ms - s_last_release_tx_ms[idx]) < period) return;
+    if(state != HT_STOP_IDLE && !assemble_motor_slot_ready()) return;
+    s_last_release_tx_ms[idx] = now_ms;
+    ht_submit_stop(idx, now_ms);
 }
 
 static bool ht_ready_queries_can_alternate(void) {
     for(unsigned i = 0u; i < HT_QUERY_AXIS_COUNT; ++i) {
-        if(!s_stop_command_sent[i] ||
+        if(s_stop_state[i] != HT_STOP_SENT ||
            s_feedback_sequence[i] == s_stop_feedback_sequence[i] || !ht_feedback_is_fresh(i)) {
             return false;
         }
@@ -718,7 +745,7 @@ static bool ht_check_runtime_feedback(uint8_t idx) {
         s_feedback_seen[idx] = false;
         s_control_active[idx] = false;
         s_position_command_sent[idx] = false;
-        s_stop_command_sent[idx] = false;
+        s_stop_state[idx] = HT_STOP_IDLE;
         s_discovery_period_ms[idx] = HT_DISCOVERY_PERIOD_MS;
     }
     __set_PRIMASK(key);
@@ -748,7 +775,7 @@ static void ht_handle_can_recovery(uint32_t now_ms) {
             s_feedback_updated[i] = false;
             s_control_active[i] = false;
             s_position_command_sent[i] = false;
-            s_stop_command_sent[i] = false;
+            s_stop_state[i] = HT_STOP_IDLE;
             s_last_release_tx_ms[i] = now_ms - HT_DISCOVERY_MAX_PERIOD_MS;
             s_discovery_logged[i] = false;
             s_discovery_period_ms[i] = HT_DISCOVERY_PERIOD_MS;
