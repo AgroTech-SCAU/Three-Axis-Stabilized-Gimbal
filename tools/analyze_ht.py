@@ -14,6 +14,8 @@ EVENTS = ("accepted", "rejected", "MIT", "busy", "query", "feedback",
           "status?", "other", "tx", "unknown", "dm_feedback", "dm_parameter", "dm_other", "cancelled")
 MASK = (1 << 32) - 1
 HT_PERIOD_US = 10000
+HT_POSITION_RAD = math.tau / 10000
+HT_SPEED_RAD_S = math.tau / 4000
 
 
 def delta(new, old):
@@ -98,6 +100,8 @@ def frame_action(row):
 def annotate_frames(rows):
     """只有相邻的同轴已确认传输和回包才计算时差，记录的是时间关联"""
     pending = {}
+    previous_ht = {}
+    previous_tx = {}
     previous = None
     for r in rows:
         axis = r["axis"]
@@ -109,6 +113,36 @@ def annotate_frames(rows):
                 pending[axis] = r
             else:
                 pending.pop(axis, None)
+        if r["event"] == 5:
+            data = bytes.fromhex(r["data"])
+            if not axis or r["dlc"] != 8 or data[:2] != b"\x27\x01":
+                raise ValueError("高擎反馈帧头或轴号不符")
+            r["ht_position_rad"] = int.from_bytes(data[2:4], "little", signed=True) * HT_POSITION_RAD
+            r["ht_speed_rad_s"] = int.from_bytes(data[4:6], "little", signed=True) * HT_SPEED_RAD_S
+            last = previous_ht.get(axis)
+            if last and delta(r["rx_seq"], last["rx_seq"]) == 1:
+                dt = r["t_us"] - last["t_us"]
+                if dt > 0:
+                    dq = r["ht_position_rad"] - last["ht_position_rad"]
+                    r["ht_position_delta_rad"] = dq
+                    r["ht_integral_residual_rad"] = dq - (
+                        r["ht_speed_rad_s"] + last["ht_speed_rad_s"]) * dt * 0.5e-6
+            previous_ht[axis] = r
+        if r["event"] == 8 and r["action"] in ("target", "mit"):
+            if axis:
+                data = bytes.fromhex(r["data"])
+                r["speed_code"] = int.from_bytes(data[2:4], "little", signed=True)
+                r["position_code"] = int.from_bytes(data[6:], "little", signed=True)
+                r["tx_position_rad"] = r["position_code"] * HT_POSITION_RAD
+                r["tx_speed_rad_s"] = r["speed_code"] * HT_SPEED_RAD_S
+            else:
+                r["tx_position_rad"] = r["mit_position_rad"]
+            last = previous_tx.get(axis)
+            if last:
+                r["tx_step_rad"] = r["tx_position_rad"] - last["tx_position_rad"]
+            previous_tx[axis] = r
+        elif r["event"] == 8 and r["action"] not in ("query", "read_state"):
+            previous_tx.pop(axis, None)
         if r["event"] == 10:
             data = bytes.fromhex(r["data"])
             if r["dlc"] != 8 or axis != 0 or data[0] & 15 != 1:
@@ -138,6 +172,14 @@ def distribution(values):
         return {"n": 0}
     return {"n": len(values), "min": values[0], "median": statistics.median(values),
             "p95": values[math.ceil(len(values) * 0.95) - 1], "max": values[-1]}
+
+
+def count_actions(rows, event):
+    counts = defaultdict(int)
+    for r in rows:
+        if r["event"] == event:
+            counts[r["action"]] += 1
+    return counts
 
 
 def make_report(rows, bus, overwritten, summaries):
@@ -170,10 +212,14 @@ def make_report(rows, bus, overwritten, summaries):
         info = report["axes"][name] = {"window": stats}
         for field in ("rx_gap_us", "tx_to_rx_us", "queue_us", "command_gap_us", "age_us", "imu_age_us",
                       "step_urad", "dv_rad_s", "dm_position_rad", "dm_speed_rad_s", "dm_integral_residual_rad",
-                      "mit_position_rad", "mit_tx_gap_us", "query_tx_gap_us", "target_tx_gap_us"):
+                      "mit_position_rad", "mit_tx_gap_us", "query_tx_gap_us", "target_tx_gap_us",
+                      "ht_position_rad", "ht_speed_rad_s", "ht_position_delta_rad", "ht_integral_residual_rad",
+                      "tx_position_rad", "tx_speed_rad_s", "tx_step_rad", "roll_pitch_skew_us", "ready_delay_us"):
             values = [r[field] for r in data if field in r]
             if values:
                 info[field] = distribution(values)
+        info["cancelled_actions"] = dict(count_actions(data, 13))
+        info["confirmed_actions"] = dict(count_actions(data, 8))
         info["cancelled"] = sum(r["event"] == 13 for r in data)
         info["rx_count"] = sum(r["event"] in (5, 10) for r in data)
         if i == 0:
@@ -249,8 +295,6 @@ def analyze_axis(axis, rows):
                 group = "query"
             elif data.startswith(b"\x07\x35") and len(data) == 8:
                 group = "target"
-                r["speed_code"] = int.from_bytes(data[2:4], "little", signed=True)
-                r["position_code"] = int.from_bytes(data[6:], "little", signed=True)
             else:
                 continue
             if group in previous:
