@@ -44,6 +44,19 @@ typedef enum {
 } BspCanStatus;
 #undef X
 
+typedef struct {
+    uint32_t buffer;
+    uint32_t generation;
+    uint32_t recovery_count;
+} BspCanTxReceipt;
+
+typedef enum {
+    BSP_CAN_TX_UNKNOWN,
+    BSP_CAN_TX_PENDING,
+    BSP_CAN_TX_TRANSMITTED,
+    BSP_CAN_TX_CANCELLED,
+} BspCanTxState;
+
 /**
  * @brief CAN 运行时健康快照
  * @details 用于区分“发送 API 失败”和“总线错误/Bus-Off”，并观察共享总线恢复次数
@@ -120,6 +133,10 @@ BspCanStatus can_start(FDCAN_HandleTypeDef* hcan);
 BspCanStatus can_send(FDCAN_HandleTypeDef* hcan, uint32_t id, const uint8_t* data, uint8_t len);
 BspCanStatus can_send_classic(FDCAN_HandleTypeDef* hcan, uint32_t id, const uint8_t* data, uint8_t len);
 BspCanStatus can_send_fd(FDCAN_HandleTypeDef* hcan, uint32_t id, const uint8_t* data, uint8_t len);
+/** @brief 单一前台发送者在成功入队后、下一次发送前读取请求凭据，所有发送须经本模块 */
+BspCanTxReceipt can_last_tx_receipt(FDCAN_HandleTypeDef* hcan);
+/** @brief 前台非阻塞核对同一控制器的请求，槽位复用或总线恢复后返回未知，发送成功不代表设备已执行 */
+BspCanTxState can_tx_state(FDCAN_HandleTypeDef* hcan, BspCanTxReceipt receipt);
 
 /**
  * @brief 注册指定 CAN 句柄的接收回调函数

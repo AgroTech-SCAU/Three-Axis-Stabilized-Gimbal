@@ -44,6 +44,7 @@ static volatile uint32_t s_can1_rx_irq_peak_cycles;
 typedef struct {
     FDCAN_HandleTypeDef* hcan;
     BspCanStatus last_tx_status;
+    uint32_t tx_generation[32]; /**< TXBTO 和 TXBCF 随槽位复用被覆盖 */
     uint32_t total_tx_failures;
     uint32_t consecutive_tx_failures;
     uint32_t recovery_count;
@@ -293,8 +294,32 @@ static BspCanStatus can_send_with_format(FDCAN_HandleTypeDef* hcan,
         return STM32_HAL_CAN_TX_FAILED;
     }
 
+    uint32_t bit = HAL_FDCAN_GetLatestTxFifoQRequestBuffer(hcan);
+    if(bit) ++runtime->tx_generation[__builtin_ctz(bit)];
     can_record_tx_result(hcan, STM32_HAL_CAN_OK);
     return STM32_HAL_CAN_OK;
+}
+
+BspCanTxReceipt can_last_tx_receipt(FDCAN_HandleTypeDef* hcan) {
+    CanRuntimeState* runtime = can_runtime_state(hcan);
+    if(!runtime || runtime->last_tx_status != STM32_HAL_CAN_OK) return (BspCanTxReceipt){0};
+    uint32_t bit = HAL_FDCAN_GetLatestTxFifoQRequestBuffer(hcan);
+    if(!bit) return (BspCanTxReceipt){0};
+    return (BspCanTxReceipt){
+        .buffer = bit, .generation = runtime->tx_generation[__builtin_ctz(bit)],
+        .recovery_count = runtime->recovery_count,
+    };
+}
+
+BspCanTxState can_tx_state(FDCAN_HandleTypeDef* hcan, BspCanTxReceipt receipt) {
+    CanRuntimeState* runtime = can_runtime_state(hcan);
+    uint32_t bit = receipt.buffer;
+    if(!bit || !runtime || runtime->recovery_in_progress || runtime->recovery_count != receipt.recovery_count ||
+       runtime->tx_generation[__builtin_ctz(bit)] != receipt.generation) return BSP_CAN_TX_UNKNOWN;
+    if(hcan->Instance->TXBRP & bit) return BSP_CAN_TX_PENDING;
+    if(hcan->Instance->TXBTO & bit) return BSP_CAN_TX_TRANSMITTED;
+    if(hcan->Instance->TXBCF & bit) return BSP_CAN_TX_CANCELLED;
+    return BSP_CAN_TX_UNKNOWN;
 }
 
 /**
