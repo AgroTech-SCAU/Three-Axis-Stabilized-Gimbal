@@ -40,7 +40,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 
 当前源码中，绿灯要求达妙回报失能状态，两台高擎各自的首次 STOP 经发送控制器确认发出后再取得本轴有效反馈，取消或发送结果不明时需要重试
 
-高擎反馈没有独立的失能确认位，绿灯不能替代实机检查，已烧录的 R6 存在 STOP 被取消后仍可亮绿灯的问题，R7 的修复尚未上板，详见[执行层实测](执行层实测.md)
+高擎反馈没有独立的失能确认位，绿灯不能替代实机检查，已烧录的 R6 存在 STOP 被取消后仍可亮绿灯的问题，R7 的修复和 R8 的退出观测尚未上板，详见[执行层实测](执行层实测.md)
 
 ## 切换
 
@@ -88,6 +88,7 @@ USART1 使用 921600 baud、8N1，命令以 LF 或 CRLF 结束
 | `timing` | 输出本次上电的前台分段峰值、两次主循环入口的最大间隔，以及达妙周期帧入队成功和失败次数 |
 | `trace ht` | 采集高擎查询和目标提交、三轴原始回包、共享总线发送与取消事件，使用 `trace dump` 冻结和导出 |
 | `trace cancel` | 使用同一缓冲等待首次硬件取消，收集相邻事件后自动停采，仅收到 `trace dump` 才导出 |
+| `trace release` | 在 RUN 期间等待 PA15 请求退出，覆盖停止和维护重发，`trace dump` 读取，不切换模式 |
 | `trace vib` | 按 IMU 序号记录最近 1024 组三轴校正角速度、反馈和外环指令，由 `trace dump` 冻结和导出 |
 | `trace on` / `trace dump` | 开始记录最近 512 个控制提交和周期 MIT 发送事件，冻结记录后按时间顺序导出 CSV |
 | `log on` / `log off` | 开关 1 Hz 摘要 |
@@ -148,6 +149,10 @@ YAW 按 3 ms 最小间隔，在 IMU 和本轴反馈更新后独立生成位置�
 
 `HT bus` 中 `watch_cancel=1` 表示取消触发模式，`cancelled=0` 时导出的是等待期间保留的最近记录，若提前发 `trace dump` 则立即冻结，重读同一批数据不会重新启动触发
 
+`trace release` 为 R8 增加的可选采集，`watch_release=1` 时，`release_seen` 和 `release_us` 标记首次退出请求，`manual_ready` 和 `manual_us` 标记首次满足手动绿灯逻辑条件的时刻，`interrupted` 记录退出后又离开手动或已经满足的条件中断，时间为板上 32 位微秒值，零值本身不代表缺失
+
+退出后继续记录 150 ms 或 448 条事件，在先到的条件处完成当轮再停采，期间其他取消不会截短这一窗口，提前导出会立即停采，遇到突发流量时以实际时长和首条停止记录为准
+
 板载时标需要用外部抓包交叉核对，未确认不等于没有发出，电机内部采样延迟还需设备侧证据
 
 ### 实验室采集与离线对照
@@ -165,6 +170,16 @@ python -B tools/capture_ht.py build/bench-logs/still-01 --port COM10 --state MAN
 ```powershell
 python -B tools/capture_ht.py build/bench-logs/observe-01 --port COM10 --state RUN --case still --build manual-10ms-r6 --seconds 8 --watch-cancel
 ```
+
+`--watch-release` 只与 `--case mode --state RUN` 搭配使用，和 `--watch-cancel` 互斥，需已通过隔离验证并获准上板的诊断版，由现场操作者切换，脚本只记录
+
+```powershell
+python -B tools/capture_ht.py build/bench-logs/exit-01 --port COM10 --state RUN --case mode --build manual-10ms-r8 --seconds 8 --watch-release
+```
+
+`release.triggered=false` 表示未捕获退出，已触发时 `manual_after_us` 为首次满足手动条件的时差，`axes` 按轴给出硬件确认的帧起点 `tx_us`、被取消请求的时刻 `cancel_us` 和后续反馈 `feedback_us`，均以退出请求为零
+
+达妙要求失能后的状态为零，高擎只列出 STOP 发出后再查询的对应反馈，缺失用 `null` 表示，`warnings` 标记覆盖不足、未决、取消后未见补发和反馈晚于手动等情况，空列表也不能证明卸力
 
 手工采集使用 USART1 的 921600、8N1，进入 RUN 后逐行发送下列命令，发送 `trace ht` 后做一次短动作，在突变附近立即发送 `trace dump`，等 `TRACE end` 出现再读 `timing` 和 `status`
 
@@ -196,6 +211,25 @@ python tools/analyze_ht.py B.log --timeline B.csv --report B.json
 - `step_urad`、`speed_rad_s` 和 `dv_rad_s` 按成功提交的目标与真实时间差计算，`speed_code` 和 `position_code` 从已配对的 07 35 帧读取，`tx_step_rad` 为相邻已确认位置帧之差，`ht_position_rad` 和 `ht_speed_rad_s` 来自 27 01 回包，速度积分残差只取同轴连续序号，以上均不能替代载荷独立测量
 
 `irq_peak_us` 分别报告 FDCAN1 RX FIFO0 接收回调、BMI088 SPI2 DMA 完成回调和 BMI088 最外层采集临界区的最大已测时长，单位为 µs
+
+### 独立 CAN 记录与方向对照
+
+[抓包对照](tools/compare_can.py)只读文件，输入为同一时段的板载完整导出和单通道经典 CAN 数据帧，使用帧起点时标，核对设备实际导出的时标含义，不能用 USB 批量到达电脑的时间代替
+
+- CSV 表头为 `time_us,id,extended,data`，依次为递增或相等的整数微秒、十六进制 ID、标准帧 0 或扩展帧 1、按线上顺序排列的实际十六进制字节，空帧最后一列留空
+- 也可用 [can-utils 日志格式](https://github.com/linux-can/can-utils/blob/master/log2asc.c#L407-L416)的单通道 `candump -L`，时间为秒和六位小数，[标准与扩展 ID](https://github.com/linux-can/can-utils/blob/master/lib.c#L170-L214)分别用三位和八位十六进制表示
+- 当前工具只解析经典数据帧，保留独立设备的原始错误和仲裁记录另查，仅靠导出格式无法判断时标来源
+
+```powershell
+python -B tools/compare_can.py exit.log wire.csv --report comparison.json
+python -B tools/analyze_vibration.py vibration.log --ht-period-ms 10 --report vibration.json
+```
+
+对时只用两端都唯一的连续三条发送帧，至少覆盖 6 个不同帧位置，按时差中位数换算，默认 `--tolerance-us 50` 是分析选项，不能作为抖动合格线，残差超界或重复帧无法确定基准时拒绝对时
+
+`matched` 只统计时间容差内两边都唯一的匹配，`ambiguous` 单列多解，`cancelled[].same_payload` 只列相同帧的时间关系，后来出现的同内容帧不能反证原请求发出，`release.wire` 与 `release.board` 分列两侧记录
+
+`--ht-period-ms` 按原镜像选 10 或 20，额外输出 `command_cycles`，只将外环指令变化当作分段时标，说明和限制见[方向对照](执行层实测.md#指令方向与角速度)
 
 ## 结构
 
