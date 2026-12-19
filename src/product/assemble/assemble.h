@@ -22,8 +22,8 @@ extern const MotorExecutionDmBackend dm_execution_backend;
 bool assemble_trace_active(void);
 /** @brief 前台记录共享总线最近一次电机请求成功入队的时刻 */
 void assemble_motor_tx_note(void);
-/** @brief 周期续发失能前给上一条请求留出回包时间，不限制首次停止或故障处理 */
-bool assemble_release_slot_ready(void);
+/** @brief 周期续发失能与达妙接管前给上一条请求留出回包时间，不限制首次停止或故障处理 */
+bool assemble_motor_slot_ready(void);
 /** @brief 采集期间按值复制一条查询或接收记录，队列满时累计丢弃数 */
 void assemble_trace_push(const GimbalTraceFrame* frame);
 SystemStatus assemble_gimbal(void);

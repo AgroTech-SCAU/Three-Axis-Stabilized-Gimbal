@@ -552,7 +552,7 @@ static void ht_process_released(uint8_t idx, uint32_t now_ms) {
     uint32_t period = ht_feedback_is_fresh(idx) ?
         HT_RELEASE_RETRY_MS : s_discovery_period_ms[idx];
     if((uint32_t)(now_ms - s_last_release_tx_ms[idx]) < period || !can_tx_ready(&hfdcan1)) return;
-    if(s_stop_command_sent[idx] && !assemble_release_slot_ready()) return;
+    if(s_stop_command_sent[idx] && !assemble_motor_slot_ready()) return;
     uint32_t sequence = s_feedback_sequence[idx];
     s_last_release_tx_ms[idx] = now_ms;
     BusMotorStatus status = ht_motor_instance.stop(s_ht_motor_ids[idx]);
