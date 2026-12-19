@@ -19,6 +19,8 @@ def window(path):
         for axis in range(len(AXES)):
             analyze_axis(axis, [r for r in rows if r["axis"] == axis])
         report = make_report(rows, bus, overwritten, summaries)
+    if bus.get("watch_release"):
+        raise ValueError(f"{path} 为退出观测窗口，请单独分析")
     if not rows or not report["window_us"] or overwritten:
         raise ValueError(f"{path} 为空或已覆盖，转用 analyze_ht.py 核对保留段")
     if any(r.get("action") in ("enable", "disable", "stop", "special", "read_state") for r in rows):

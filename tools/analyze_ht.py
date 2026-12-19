@@ -232,6 +232,82 @@ def cancellation_contexts(rows):
     return contexts
 
 
+def release_timeline(rows, bus, overwritten):
+    """时差以退出请求为零，只检查已保留的帧顺序，无法从查询响应推断实际扭矩"""
+    flags = ("release_seen", "manual_ready", "interrupted")
+    if (bus["watch_release"] != 1 or bus.get("watch_cancel") != 0 or not bus["stamps"]
+            or any(bus.get(k) not in (0, 1) for k in flags)
+            or any(not 0 <= bus.get(k, -1) <= MASK for k in ("release_us", "manual_us"))):
+        raise ValueError("退出触发摘要缺失或损坏")
+    if not bus["release_seen"]:
+        if any(bus[k] for k in (*flags, "release_us", "manual_us")):
+            raise ValueError("未触发退出却记录了手动时标")
+        return {"triggered": False}
+    start = delta(bus["release_us"], bus["start_us"])
+    span = delta(bus["end_us"], bus["start_us"])
+    ready = delta(bus["manual_us"], bus["release_us"]) if bus["manual_ready"] else None
+    if (not 0 <= start <= span or (ready is not None and not 0 <= ready <= span - start)
+            or (ready is None and bus["manual_us"])):
+        raise ValueError("退出或手动时标与采集窗口不符")
+    timeline = {"triggered": True, "tail_us": span - start, "manual_after_us": ready,
+                "interrupted": bool(bus["interrupted"]), "axes": {}}
+    # 早于 PA15 请求的队列不能充当本次 STOP，帧起点时标与 ISR 读取时标分开列出
+    tx = [r for r in rows if r["event"] in (8, 13)
+          and 0 <= delta(r["request_us"], bus["release_us"]) <= r["t_us"] - start <= span - start]
+    warnings = []
+    if overwritten and (not rows or rows[0]["t_us"] >= start):
+        warnings.append("request_not_covered")
+    if span - start < 100000:
+        warnings.append("short_tail")
+    if ready is None or bus["interrupted"]:
+        warnings.append("manual_missing_or_interrupted")
+    if any(bus[k] for k in ("dropped", "conflicts", "loss_events")):
+        warnings.append("capture_loss")
+    if bus["queued"] != bus["confirmed"] + bus["cancelled"]:
+        warnings.append("unresolved_tx")
+    if any(r["event"] == 9 and r["t_us"] >= start for r in rows):
+        warnings.append("unknown_tx")
+    if any(r["action"] in ("target", "mit", "enable") for r in tx):
+        warnings.append("control_requested")
+    for axis, name in enumerate(AXES):
+        command = "stop" if axis else "disable"
+        motor = [r for r in tx if r["axis"] == axis and r["action"] == command
+                 and int(r["id"], 16) == (1, 0x8008, 0x8002)[axis] and r["extended"] == int(axis != 0)]
+        sent = [r["t_us"] - start for r in motor if r["event"] == 8]
+        cancelled = [r["t_us"] - start for r in motor if r["event"] == 13]
+        query = {r["t_us"] - start for r in tx if r["axis"] == axis and r["event"] == 8
+                 and r["action"] == "query" and int(r["id"], 16) == (1, 0x8008, 0x8002)[axis]
+                 and r["extended"] and r["dlc"] == 8}
+        follow = None
+        if sent:
+            for r in rows:
+                dt = r["t_us"] - start
+                if r["axis"] != axis or not sent[0] < dt <= span - start:
+                    continue
+                if axis:
+                    if (r.get("preceding_tx") != "query" or dt - r["tx_to_rx_us"] <= sent[0]
+                            or dt - r["tx_to_rx_us"] not in query
+                            or int(r["id"], 16) != (0, 0x800, 0x200)[axis]):
+                        continue
+                elif (r.get("preceding_tx") != "disable" or r.get("dm_status") != 0
+                      or int(r["id"], 16) != 0 or r["extended"] or dt - r["tx_to_rx_us"] not in sent):
+                    continue
+                follow = dt
+                break
+        timeline["axes"][name] = {"action": command, "tx_us": sent, "cancel_us": cancelled,
+                                  "feedback_us": follow}
+        if not sent:
+            warnings.append(name + "_no_confirmed_stop")
+        elif follow is None or (ready is not None and follow > ready):
+            warnings.append(name + "_feedback_not_seen_before_manual")
+        if cancelled and (not sent or cancelled[-1] >= sent[-1]):
+            warnings.append(name + "_cancel_without_later_tx")
+        if axis and len(sent) < 2:
+            warnings.append(name + "_repeat_not_seen")
+    timeline["warnings"] = warnings
+    return timeline
+
+
 def make_report(rows, bus, overwritten, summaries):
     def numbers(line):
         return {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", line)}
@@ -246,6 +322,8 @@ def make_report(rows, bus, overwritten, summaries):
     report = {"window_us": span, "retained_us": retained, "overwritten": overwritten, "bus": bus,
               "unresolved_tx": bus["queued"] - bus["confirmed"] - cancelled,
               "loop_us": peak, "irq_service_us": numbers(summaries[2]), "axes": {}}
+    if "watch_release" in bus:
+        report["release"] = release_timeline(rows, bus, overwritten)
     if "cancelled" in bus:
         report["cancel_contexts"] = cancellation_contexts(rows)
         missing = cancelled - len(report["cancel_contexts"])
@@ -412,6 +490,9 @@ def main():
             for frame in ctx["nearby"]:
                 print(f"  {frame['dt_us']:+5d} us {frame['motor']} {frame['kind']} "
                       f"{frame['action'] or ''} id=0x{frame['id']} dlc={frame['dlc']}")
+        if "release" in report:
+            print("退出记录仅核对发帧与反馈时序，不能证明实际卸力")
+            print(json.dumps(report["release"], ensure_ascii=False, indent=2))
         if report.get("cancel_rows_overwritten"):
             print(f"已覆盖 {report['cancel_rows_overwritten']} 条取消记录，无法还原其相邻帧")
         if "observed_load_pct" in report:

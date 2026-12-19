@@ -25,7 +25,9 @@ def receive(port, seconds, until=None):
     return bytes(buf)
 
 
-def capture(port, folder, state, seconds, watch_cancel=False):
+def capture(port, folder, state, seconds, watch_cancel=False, watch_release=False):
+    if watch_release and (watch_cancel or state != "RUN"):
+        raise ValueError("退出观测仅适用于 RUN，不能同时等待硬件取消")
     command(port, "status")
     before = receive(port, 1.4)
     (folder / "before.log").write_bytes(before)
@@ -34,9 +36,10 @@ def capture(port, folder, state, seconds, watch_cancel=False):
         raise ValueError("状态无回包或与预期不符，未开始采集")
     command(port, "timing")
     timings = receive(port, 0.25)
-    command(port, "trace cancel" if watch_cancel else "trace ht")
+    mode = "release" if watch_release else "cancel" if watch_cancel else "ht"
+    command(port, "trace " + mode)
     start = time.monotonic()
-    expected = b"TRACE CANCEL recording" if watch_cancel else b"TRACE HT recording"
+    expected = f"TRACE {mode.upper()} recording".encode("ascii")
     ack = receive(port, min(seconds, 0.35), expected)
     if expected not in ack:
         (folder / "start.log").write_bytes(timings + ack)
@@ -58,7 +61,8 @@ def capture(port, folder, state, seconds, watch_cancel=False):
             summaries = []
             with contextlib.redirect_stdout(io.StringIO()):
                 rows, bus, overwritten = read_dump(path, summaries)
-                if bus.get("watch_cancel", 0) != int(watch_cancel):
+                if (bus.get("watch_cancel", 0) != int(watch_cancel)
+                        or bus.get("watch_release", 0) != int(watch_release)):
                     raise ValueError("冻结窗口的触发模式与请求不符")
                 if watch_cancel and (not bus["stamps"] or "cancelled" not in bus):
                     raise ValueError("固件未提供硬件取消观测")
@@ -90,8 +94,12 @@ def main():
     p.add_argument("--case", required=True, choices=("still", "roll", "pitch", "yaw", "combined", "base", "mode"))
     p.add_argument("--build", required=True, help="操作者记录的固件标识")
     p.add_argument("--seconds", type=float, default=0.5)
-    p.add_argument("--watch-cancel", action="store_true", help="首次硬件取消后由主控自动停采，到计划时长再导出")
+    watch = p.add_mutually_exclusive_group()
+    watch.add_argument("--watch-release", action="store_true", help="仅观察 RUN 下由 PA15 触发的退出，不切换模式")
+    watch.add_argument("--watch-cancel", action="store_true", help="首次硬件取消后由主控自动停采，到计划时长再导出")
     args = p.parse_args()
+    if args.watch_release and (args.state != "RUN" or args.case != "mode"):
+        p.error("退出观测需要 --state RUN --case mode")
     if not 0.1 <= args.seconds <= 10:
         p.error("窗口应在 0.1 至 10 秒内，超过环形容量只保留末段")
     try:
@@ -104,7 +112,7 @@ def main():
         port.dtr = port.rts = False
         port.port = args.port
         with port:
-            report = capture(port, args.folder, args.state, args.seconds, args.watch_cancel)
+            report = capture(port, args.folder, args.state, args.seconds, args.watch_cancel, args.watch_release)
         report.update(case=args.case, build=args.build, expected_state=args.state)
         (args.folder / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(args.folder / report["source"])
@@ -113,10 +121,20 @@ def main():
         if args.watch_cancel:
             hits = len(report["cancel_contexts"])
             print(f"保留 {hits} 条硬件取消及相邻帧" if hits else "本窗未观测到硬件取消")
-        if report["overwritten"] or abs(report["duration_error_us"]) > 100000:
-            print("窗口被覆盖或时长偏差超过 100 ms，请按记录的实际时段比较")
-        if set(report["end_states"]) != {args.state}:
-            print("结束状态有变化或缺失，不作为稳态工况")
+        if args.watch_release:
+            result = report["release"]
+            if not result["triggered"]:
+                print("本窗未观察到 PA15 退出，不能据此判定停止指令执行情况")
+            else:
+                print("仅核对命令与反馈时序，绿灯不能证明实际卸力")
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+            if set(report["end_states"]) != {"MANUAL"}:
+                print("结束时未能独立读到稳定 MANUAL，请核对现场状态")
+        else:
+            if report["overwritten"] or abs(report["duration_error_us"]) > 100000:
+                print("窗口被覆盖或时长偏差超过 100 ms，请按记录的实际时段比较")
+            if set(report["end_states"]) != {args.state}:
+                print("结束状态有变化或缺失，不作为稳态工况")
     except (ValueError, OSError) as exc:
         p.error(str(exc))
 
