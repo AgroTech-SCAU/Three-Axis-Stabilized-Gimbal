@@ -16,6 +16,9 @@ typedef enum {
     TRACE_HT_OTHER,
     TRACE_CAN_TX,
     TRACE_CAN_UNKNOWN,
+    TRACE_DM_FEEDBACK,
+    TRACE_DM_PARAMETER,
+    TRACE_DM_OTHER,
 } GimbalTraceEvent;
 
 typedef struct {
@@ -30,6 +33,7 @@ typedef struct {
     uint8_t data[8];
     uint8_t dlc;
     uint8_t marker;
+    bool extended;       /**< 原始 CAN 帧使用 29 位标识符 */
     uint8_t result;      /**< 查询为平台返回值，0 表示成功入队 */
 } GimbalTraceFrame;
 

@@ -17,6 +17,11 @@
 
 // ! ========================= 变 量 声 明 ========================= ! //
 
+#define MOTOR_TRACE_DEPTH 16u
+
+static volatile bool trace_active;
+static GimbalTraceFrame trace_frames[MOTOR_TRACE_DEPTH];
+static volatile uint32_t trace_in, trace_out, trace_dropped;
 static ms_t s_gimbal_can1_recovery_error_log_timer;
 static ms_t s_gimbal_can1_recovery_progress_log_timer;
 static bool s_gimbal_can1_recovery_active;
@@ -24,6 +29,9 @@ static bool s_gimbal_can1_recovery_active;
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
 static void gimbal_service_can(void);
+static void motor_trace_begin(void);
+static bool motor_trace_take(GimbalTraceFrame* frame);
+static uint32_t motor_trace_end(void);
 static void trace_begin(void);
 static bool trace_take(GimbalTraceFrame* frame);
 static void trace_end(GimbalTraceBus* bus);
@@ -63,6 +71,24 @@ static const GimbalPortOps gimbal_ops = {
 };
 
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
+
+bool assemble_trace_active(void) {
+    return trace_active;
+}
+
+void assemble_trace_push(const GimbalTraceFrame* frame) {
+    /* 查询在前台，反馈在 CAN IRQ，两者共享固定长度的发布操作 */
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    if(trace_in - trace_out < MOTOR_TRACE_DEPTH) {
+        trace_frames[trace_in % MOTOR_TRACE_DEPTH] = *frame;
+        ++trace_in;
+    }
+    else {
+        ++trace_dropped;
+    }
+    __set_PRIMASK(key);
+}
 
 SystemStatus assemble_gimbal(void) {
     if(assemble_delay() != SYSTEM_STATUS_OK || assemble_log() != SYSTEM_STATUS_OK) {
@@ -107,12 +133,12 @@ SystemStatus assemble_gimbal(void) {
 
 static void trace_begin(void) {
     can1_trace_begin();
-    motor_execution_trace_begin();
+    motor_trace_begin();
     dwt_peaks_begin();
 }
 
 static bool trace_take(GimbalTraceFrame* frame) {
-    if(motor_execution_trace_take(frame)) return true;
+    if(motor_trace_take(frame)) return true;
     CanTxObservation tx;
     if(!can1_trace_take(&tx)) return false;
     uint32_t id = tx.id & 0x7fu;
@@ -121,7 +147,7 @@ static bool trace_take(GimbalTraceFrame* frame) {
     *frame = (GimbalTraceFrame){
         .axis = axis, .event = tx.valid ? TRACE_CAN_TX : TRACE_CAN_UNKNOWN,
         .event_us = tx.start_us, .request_us = tx.request_us, .marker = tx.marker,
-        .id = tx.id, .dlc = tx.len,
+        .id = tx.id, .dlc = tx.len, .extended = tx.id > 0x7FFu,
     };
     for(unsigned i = 0; i < tx.len; ++i) frame->data[i] = tx.data[i];
     return true;
@@ -132,7 +158,7 @@ static void trace_end(GimbalTraceBus* bus) {
     dwt_peaks_end(peaks);
     CanTraceCounters tx = can1_trace_end();
     *bus = (GimbalTraceBus){
-        .dropped = motor_execution_trace_end(), .available = tx.available,
+        .dropped = motor_trace_end(), .available = tx.available,
         .queued = tx.queued, .confirmed = tx.confirmed, .lost = tx.lost, .conflicts = tx.conflicts,
         .can_rx = { peaks[DWT_CAN_RX].elapsed_us, peaks[DWT_CAN_RX].at_us },
         .imu_dma = { peaks[DWT_IMU_DMA].elapsed_us, peaks[DWT_IMU_DMA].at_us },
@@ -230,4 +256,29 @@ static void gimbal_service_can(void) {
             delay_nb_ms(&s_gimbal_can1_recovery_error_log_timer, 1000u)) {
         log_error("CAN1 recovery service: %s", can_error_code_to_str(can1_status));
     }
+}
+
+static void motor_trace_begin(void) {
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    trace_in = trace_out = trace_dropped = 0u;
+    trace_active = true;
+    __set_PRIMASK(key);
+}
+
+static bool motor_trace_take(GimbalTraceFrame* frame) {
+    uint32_t key = __get_PRIMASK();
+    __disable_irq();
+    bool available = trace_in != trace_out;
+    if(available) {
+        *frame = trace_frames[trace_out % MOTOR_TRACE_DEPTH];
+        ++trace_out;
+    }
+    __set_PRIMASK(key);
+    return available;
+}
+
+static uint32_t motor_trace_end(void) {
+    trace_active = false;
+    return trace_dropped + (trace_in - trace_out);
 }

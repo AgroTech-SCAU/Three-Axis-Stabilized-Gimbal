@@ -10,7 +10,7 @@ from pathlib import Path
 
 AXES = ("YAW", "ROLL", "PITCH")
 EVENTS = ("accepted", "rejected", "MIT", "busy", "query", "feedback",
-          "status?", "other", "tx", "unknown")
+          "status?", "other", "tx", "unknown", "dm_feedback", "dm_parameter", "dm_other")
 MASK = (1 << 32) - 1
 HT_PERIOD_US = 10000
 
@@ -88,7 +88,7 @@ def analyze_axis(axis, rows):
                 accepted += 1
                 misses += waiting
                 waiting = 1
-        if event == 5:
+        if event in (5, 10):
             waiting = 0
             if "rx" in previous:
                 r["rx_gap_us"] = t - previous["rx"]
@@ -159,14 +159,14 @@ def main():
         print(f"unconfirmed={bus['queued'] - bus['confirmed']}")
         if overwritten or bus["dropped"] or bus["conflicts"] or bus["loss_events"]:
             print("记录有覆盖、丢失或配对冲突，以下仅统计保留行，不能据此断言电机缺帧")
-        if not bus["stamps"]:
+        if not bus["stamps"] or (bus["queued"] and not bus["confirmed"]):
             print("硬件时标不可用，线上发帧时刻未知")
         if not rows:
             return
         # 经典 CAN 含帧间隔，不含填充位，去掉跨出右边界的末帧
         span = rows[-1]["t_us"] - rows[0]["t_us"]
-        bits = sum((47 if int(r["id"], 16) <= 0x7FF else 67) + 8 * r["dlc"]
-                   for r in rows if r["event"] in (5, 6, 7, 8) and r["t_us"] < rows[-1]["t_us"])
+        bits = sum((67 if r.get("extended", int(r["id"], 16) > 0x7FF) else 47) + 8 * r["dlc"]
+                   for r in rows if r["event"] in (5, 6, 7, 8, 10, 11, 12) and r["t_us"] < rows[-1]["t_us"])
         if span and bits:
             print(f"retained_us={span} observed_load_estimate={100 * bits / span:.2f}%")
         for axis in range(3):

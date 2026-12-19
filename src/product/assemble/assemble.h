@@ -18,6 +18,10 @@ extern const MotorExecutionDmBackend dm_execution_backend;
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //
 
+/** @brief 查询前台和 CAN 中断是否需要发布采集事件 */
+bool assemble_trace_active(void);
+/** @brief 采集期间按值复制一条查询或接收记录，队列满时累计丢弃数 */
+void assemble_trace_push(const GimbalTraceFrame* frame);
 SystemStatus assemble_gimbal(void);
 SystemStatus assemble_user_io(void);
 SystemStatus assemble_delay(void);

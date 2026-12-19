@@ -91,18 +91,6 @@ bool motor_execution_is_released(GimbalAxis axis) {
     return config->ht->is_released(ht_motor_id(axis));
 }
 
-void motor_execution_trace_begin(void) {
-    config->ht->trace_begin();
-}
-
-bool motor_execution_trace_take(GimbalTraceFrame* frame) {
-    return config->ht->trace_take(frame);
-}
-
-uint32_t motor_execution_trace_end(void) {
-    return config->ht->trace_end();
-}
-
 // ! ========================= 私 有 函 数 实 现 ========================= ! //
 
 static bool ht_pair_has_feedback(void) {

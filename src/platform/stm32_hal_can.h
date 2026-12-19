@@ -84,12 +84,14 @@ typedef struct {
  * @brief CAN 接收回调函数类型
  * @param hcan 触发回调的 CAN 句柄
  * @param header 接收帧头
- * @param data 接收数据区，固定为 8 字节缓冲区
+ * @param data 接收数据区，按帧头 DLC 读取
+ * @param rx_us 从 FIFO 取出后、分发前的 DWT 微秒时刻
  * @param user 注册时绑定的用户指针
  */
 typedef void (*STM32HalCanRxCallback)(FDCAN_HandleTypeDef* hcan,
     const FDCAN_RxHeaderTypeDef* header,
     const uint8_t data[64],
+    uint32_t rx_us,
     void* user);
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //

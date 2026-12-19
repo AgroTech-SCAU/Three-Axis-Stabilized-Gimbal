@@ -57,6 +57,7 @@ static bool dm_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len);
 static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
                                      const FDCAN_RxHeaderTypeDef* header,
                                      const uint8_t data[64],
+                                     uint32_t rx_us,
                                      void* user);
 static bool dm_feedback_is_fresh(void);
 static BusMotorStatus dm_send_impedance_target(float position, float velocity);
@@ -832,6 +833,7 @@ static bool dm_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len) {
 static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
                                      const FDCAN_RxHeaderTypeDef* header,
                                      const uint8_t data[64],
+                                     uint32_t rx_us,
                                      void* user) {
     BusMotorFeedback feedback;
     uint8_t i;
@@ -851,15 +853,15 @@ static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
         s_last_raw_rx_data[i] = data[i];
     }
 
-    /* 成功示例 assemble_motor_can_rx() 原始顺序：参数 ACK 必须先解析 */
+    GimbalTraceEvent event = TRACE_DM_OTHER;
     if(dm_motor_parse_parameter_frame(header->Identifier, data)) {
-        return;
+        event = TRACE_DM_PARAMETER;
     }
-
-    if((data[0] & 0x0Fu) == DM_GIMBAL_CAN_ID &&
-       dm_motor_parse_feedback_frame(header->Identifier, data, &feedback) == MOTOR_STATUS_OK &&
-       feedback.id == (BusMotorId)DM_GIMBAL_LOGICAL_ID) {
-        s_feedback_rx_us = delay_now_us();
+    else if((data[0] & 0x0Fu) == DM_GIMBAL_CAN_ID &&
+            dm_motor_parse_feedback_frame(header->Identifier, data, &feedback) == MOTOR_STATUS_OK &&
+            feedback.id == (BusMotorId)DM_GIMBAL_LOGICAL_ID) {
+        event = TRACE_DM_FEEDBACK;
+        s_feedback_rx_us = rx_us;
         s_feedback_rx_ms = HAL_GetTick();
         s_feedback = feedback;
         ++s_feedback_sequence;
@@ -870,6 +872,14 @@ static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
             s_fault_code = feedback.error_code;
             s_fault_pending = true;
         }
+    }
+    if(assemble_trace_active()) {
+        GimbalTraceFrame frame = {
+            .event = event, .axis = GIMBAL_AXIS_YAW, .event_us = rx_us,
+            .id = header->Identifier, .dlc = 8u, .sequence = s_feedback_sequence,
+        };
+        memcpy(frame.data, data, sizeof(frame.data));
+        assemble_trace_push(&frame);
     }
 }
 

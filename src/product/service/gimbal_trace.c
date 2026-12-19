@@ -143,7 +143,7 @@ void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_
         length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu\r\n"
             "%s,event_us,ref_us,event,axis,imu_seq,imu_us,y_seq,y_us,r_seq,r_us,p_seq,p_us,q_urad,target_urad,ff_urad,aligned%s\r\n",
             count, (unsigned long)overwritten, ht_mode ? "ht" : "trace",
-            ht_mode ? ",error_urad,gyro_urads,vel_urads,filtered_urad,limited,observed,due_ms,attempt_ms,result,rx_seq,request_us,marker,id,dlc,data" : "");
+            ht_mode ? ",error_urad,gyro_urads,vel_urads,filtered_urad,limited,observed,due_ms,attempt_ms,result,rx_seq,request_us,marker,extended,id,dlc,data" : "");
         if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) header_pending = false;
     }
     else if(ht_mode && summary < TRACE_SUMMARY_LINES) {
@@ -220,11 +220,11 @@ static int format_row(char* text, size_t size, const TraceRow* r) {
     if(!ht_mode) return n + snprintf(text + n, size - n, "\r\n");
     const uint8_t* d = f->data;
     return n + snprintf(text + n, size - n,
-        ",%ld,%ld,%ld,%ld,%u,%u,%lu,%lu,%u,%lu,%lu,%u,%lX,%u,%02X%02X%02X%02X%02X%02X%02X%02X\r\n",
+        ",%ld,%ld,%ld,%ld,%u,%u,%lu,%lu,%u,%lu,%lu,%u,%u,%lX,%u,%02X%02X%02X%02X%02X%02X%02X%02X\r\n",
         trace_microradians(r->error), trace_microradians(r->gyro), trace_microradians(r->velocity),
         trace_microradians(r->filtered), (unsigned)r->limited, (unsigned)r->observed,
         (unsigned long)f->due_ms, (unsigned long)f->attempt_ms, f->result, (unsigned long)f->sequence,
-        (unsigned long)f->request_us, f->marker, (unsigned long)f->id, f->dlc,
+        (unsigned long)f->request_us, f->marker, (unsigned)f->extended, (unsigned long)f->id, f->dlc,
         d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
 }
 

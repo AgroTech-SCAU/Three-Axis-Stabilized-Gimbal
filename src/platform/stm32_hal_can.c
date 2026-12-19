@@ -96,7 +96,7 @@ static BspCanStatus can_config_global_filter(FDCAN_HandleTypeDef* hcan);
  * @param header 接收帧头
  * @param data 接收数据
  */
-static void can_dispatch_rx(FDCAN_HandleTypeDef* hcan, const FDCAN_RxHeaderTypeDef* header, const uint8_t data[64]);
+static void can_dispatch_rx(FDCAN_HandleTypeDef* hcan, const FDCAN_RxHeaderTypeDef* header, const uint8_t data[64], uint32_t rx_us);
 /**
  * @brief 使能 CAN 收发器
  * @param hcan CAN 句柄
@@ -516,8 +516,9 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef* hfdcan, uint32_t rx_fifo0_it
         if(HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK) {
             break;
         }
+        uint32_t rx_us = dwt_get_us();
         can_note_rx_activity(hfdcan);
-        can_dispatch_rx(hfdcan, &rx_header, rx_data);
+        can_dispatch_rx(hfdcan, &rx_header, rx_data, rx_us);
         ++frame_count;
     }
     uint32_t elapsed = DWT->CYCCNT - start;
@@ -603,12 +604,12 @@ static BspCanStatus can_config_global_filter(FDCAN_HandleTypeDef* hcan) {
  * @param header 接收帧头
  * @param data 接收数据
  */
-static void can_dispatch_rx(FDCAN_HandleTypeDef* hcan, const FDCAN_RxHeaderTypeDef* header, const uint8_t data[64]) {
+static void can_dispatch_rx(FDCAN_HandleTypeDef* hcan, const FDCAN_RxHeaderTypeDef* header, const uint8_t data[64], uint32_t rx_us) {
     uint8_t i;
 
     for(i = 0u; i < CAN_RX_CALLBACK_SLOT_NUM; ++i) {
         if(s_rx_slots[i].hcan == hcan && s_rx_slots[i].callback != NULL) {
-            s_rx_slots[i].callback(hcan, header, data, s_rx_slots[i].user);
+            s_rx_slots[i].callback(hcan, header, data, rx_us, s_rx_slots[i].user);
         }
     }
 }
