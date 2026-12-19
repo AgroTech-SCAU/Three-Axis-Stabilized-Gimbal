@@ -98,7 +98,11 @@ bool can1_trace_take(CanTxObservation* out) {
     __set_PRIMASK(key);
     uint32_t age = (uint16_t)(ticks - (uint16_t)event.TxTimestamp);
     uint32_t elapsed = now_us - out->request_us;
-    if(elapsed <= UINT16_MAX && age <= elapsed && event.EventType == FDCAN_TX_EVENT) {
+    /* M_CAN 关闭自动重传时，成功发送也以 ET=10 写入 Tx Event FIFO */
+    bool transmitted = event.EventType == FDCAN_TX_EVENT ||
+                       (event.EventType == FDCAN_TX_IN_SPITE_OF_ABORT &&
+                        (hfdcan1.Instance->CCCR & FDCAN_CCCR_DAR) != 0u);
+    if(elapsed <= UINT16_MAX && age <= elapsed && transmitted) {
         out->start_us = now_us - age;
         out->valid = true;
         ++counters.confirmed;
