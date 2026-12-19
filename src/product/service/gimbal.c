@@ -18,6 +18,27 @@
 #define GIMBAL_RAD_TO_DEG 57.295779513f
 #define GIMBAL_LOG_FRAME_CAPACITY 1280u
 
+typedef enum {
+    SUMMARY_IDLE,
+    SUMMARY_IMU,
+    SUMMARY_POSE,
+    SUMMARY_MOTORS,
+    SUMMARY_DIAGNOSTICS,
+} SummaryStage;
+
+/* 周期摘要跨轮分摊浮点格式化，全部字段取自帧头所在轮 */
+typedef struct {
+    SummaryStage stage;
+    unsigned motor_index;
+    GimbalState state;
+    AttitudeState imu_state;
+    const char* stop_reason;
+    bool hold;
+    uint8_t pending;
+    char led[151];
+} SummaryWork;
+
+static SummaryWork summary;
 static GimbalConfig gimbal_config;
 static GimbalState gimbal_state;
 static GimbalMeasurement measurement;
@@ -98,11 +119,13 @@ static bool gimbal_all_motors_released(void);
 static GimbalControlStatus gimbal_check_rearm(uint32_t now_us);
 static bool gimbal_rearm_rejected(uint32_t now_us);
 static void gimbal_write_telemetry(uint32_t now_us);
-static void gimbal_write_status(void);
+static void gimbal_start_summary(void);
+static void gimbal_continue_summary(void);
+static void gimbal_cancel_summary(void);
 static void gimbal_write_raw(uint32_t now_us);
 static void gimbal_write_timing(void);
 static void gimbal_record_peak(uint32_t* peak, uint32_t elapsed);
-static void gimbal_format_motor(char* text, size_t capacity, unsigned axis);
+static void gimbal_append_motor(unsigned axis);
 static const char* gimbal_pending_axes(uint8_t mask);
 static void gimbal_frame_begin(const char* kind);
 static void gimbal_frame_append(const char* format, ...);
@@ -166,6 +189,7 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
     console_line_discard = false;
     console_cr_pending = false;
     log_frame_sequence = 0u;
+    summary.stage = SUMMARY_IDLE;
     gimbal_trace_reset();
     max_imu_us = max_bus_us = max_control_us = max_console_us = max_loop_gap_us = 0u;
     yaw_tx_queued = yaw_tx_busy = 0u;
@@ -945,15 +969,19 @@ static void gimbal_process_console(void) {
 
 static void gimbal_handle_console_line(void) {
     if(strcmp(console_line, "status") == 0) {
-        gimbal_write_status();
+        /* 显式查询立即回复，维持同一批串口命令的响应顺序 */
+        gimbal_start_summary();
+        while(summary.stage != SUMMARY_IDLE) gimbal_continue_summary();
     }
     else if(strcmp(console_line, "log on") == 0 || strcmp(console_line, "log off") == 0) {
+        gimbal_cancel_summary();
         telemetry_enabled = strcmp(console_line, "log on") == 0;
         raw_enabled = false;
         last_status_ms = gimbal_state.now_ms;
         log_info("LOG %s", telemetry_enabled ? "summary=1Hz" : "OFF");
     }
     else if(strcmp(console_line, "raw on") == 0 || strcmp(console_line, "raw off") == 0) {
+        gimbal_cancel_summary();
         raw_enabled = strcmp(console_line, "raw on") == 0;
         telemetry_enabled = true;
         raw_started_ms = last_log_ms = gimbal_state.now_ms;
@@ -1043,9 +1071,20 @@ static void gimbal_write_telemetry(uint32_t now_us) {
     if(!telemetry_enabled) {
         return;
     }
+    if(summary.stage != SUMMARY_IDLE) {
+        /* 模式切换或释放状态变化后不发布前一状态的半成品 */
+        if(summary.state.running != gimbal_state.running || summary.state.manual != gimbal_state.manual ||
+           summary.state.rearming != gimbal_state.rearming || summary.state.run_waiting != gimbal_state.run_waiting ||
+           summary.state.motors_released != gimbal_state.motors_released ||
+           summary.state.fault != gimbal_state.fault || summary.state.fault_latched != gimbal_state.fault_latched) {
+            gimbal_cancel_summary();
+        }
+        else gimbal_continue_summary();
+        return;
+    }
     if(!raw_enabled && (uint32_t)(gimbal_state.now_ms - last_status_ms) >= gimbal_config.status_period_ms) {
-        last_status_ms = gimbal_state.now_ms;
-        gimbal_write_status();
+        gimbal_start_summary();
+        return;
     }
     if(!raw_enabled || (uint32_t)(gimbal_state.now_ms - last_log_ms) < gimbal_config.raw_log_period_ms) {
         return;
@@ -1082,9 +1121,13 @@ static void gimbal_write_raw(uint32_t now_us) {
     gimbal_frame_send();
 }
 
-static void gimbal_write_status(void) {
-    const AttitudeSnapshot* snapshot = &gimbal_state.attitude_snapshot;
-    const AttitudeState* imu_state = attitude.get_state();
+static void gimbal_cancel_summary(void) {
+    if(summary.stage == SUMMARY_IDLE) return;
+    summary.stage = SUMMARY_IDLE;
+    ++gimbal_state.telemetry_dropped;
+}
+
+static void gimbal_start_summary(void) {
     const char* state = gimbal_state.fault_latched ? "SAFE_STOP"
                       : gimbal_state.manual ? (gimbal_state.motors_released ? "MANUAL" : "MANUAL_WAIT")
                       : gimbal_state.rearming ? "REARMING"
@@ -1097,40 +1140,63 @@ static void gimbal_write_status(void) {
                         gimbal_blocker_name(gimbal_state.blocker),
                         gimbal_config.control.coordinates_confirmed ? "OK" : "PENDING",
                         gimbal_fault_name(gimbal_state.fault_reason), gimbal_state.fault_latched ? gimbal_stop_reason() : "NONE", recovery);
-    char pose[96];
-    if(snapshot->valid) {
-        (void)snprintf(pose, sizeof(pose), "RPY_deg=%.2f/%.2f/%.2f",
-                       (double)(snapshot->angle.roll * GIMBAL_RAD_TO_DEG),
-                       (double)(snapshot->angle.pitch * GIMBAL_RAD_TO_DEG),
-                       (double)(snapshot->angle.yaw * GIMBAL_RAD_TO_DEG));
+    last_status_ms = gimbal_state.now_ms;
+    summary.state = gimbal_state;
+    summary.imu_state = *attitude.get_state();
+    summary.stop_reason = gimbal_stop_reason();
+    summary.hold = hold_captured;
+    summary.pending = gimbal_state.running ? run_pending_mask : gimbal_state.hold_pending_mask;
+    memcpy(summary.led, "unavailable", sizeof("unavailable"));
+    if(gimbal_config.ops->format_led_diagnostics != NULL) {
+        gimbal_config.ops->format_led_diagnostics(summary.led, sizeof(summary.led));
+        summary.led[sizeof(summary.led) - 1u] = '\0';
     }
-    else {
-        (void)snprintf(pose, sizeof(pose), "RPY_deg=unavailable");
+    summary.motor_index = 0u;
+    summary.stage = SUMMARY_IMU;
+}
+
+static void gimbal_continue_summary(void) {
+    const AttitudeSnapshot* snapshot = &summary.state.attitude_snapshot;
+    const AttitudeState* imu_state = &summary.imu_state;
+    if(summary.stage == SUMMARY_IMU) {
+        const char* phase = snapshot->valid ? "READY" : (snapshot->calibrated ? "WAIT_DATA" : "CALIBRATING");
+        gimbal_frame_append("[IMU] %s samples=%u/%u | still=%.0fms learn=%s | T=%.2fC ",
+                            phase, (unsigned)imu_state->calibration_samples, (unsigned)imu_state->calibration_target,
+                            (double)(imu_state->stationary_candidate_s * 1000.0f),
+                            imu_state->bias_learning_allowed ? "ON" : "OFF", (double)snapshot->sample.temperature);
+        summary.stage = SUMMARY_POSE;
+        return;
     }
-    const char* imu_phase = snapshot->valid ? "READY" : (snapshot->calibrated ? "WAIT_DATA" : "CALIBRATING");
-    gimbal_frame_append("[IMU] %s samples=%u/%u | still=%.0fms learn=%s | T=%.2fC %s\r\n",
-                        imu_phase, (unsigned)imu_state->calibration_samples, (unsigned)imu_state->calibration_target,
-                        (double)(imu_state->stationary_candidate_s * 1000.0f),
-                        imu_state->bias_learning_allowed ? "ON" : "OFF", (double)snapshot->sample.temperature, pose);
-    char motor[3][112];
-    for(unsigned i = 0u; i < GIMBAL_AXIS_COUNT; ++i) {
-        gimbal_format_motor(motor[i], sizeof(motor[i]), i);
+    if(summary.stage == SUMMARY_POSE) {
+        if(snapshot->valid) {
+            gimbal_frame_append("RPY_deg=%.2f/%.2f/%.2f\r\n",
+                                (double)(snapshot->angle.roll * GIMBAL_RAD_TO_DEG),
+                                (double)(snapshot->angle.pitch * GIMBAL_RAD_TO_DEG),
+                                (double)(snapshot->angle.yaw * GIMBAL_RAD_TO_DEG));
+        }
+        else gimbal_frame_append("RPY_deg=unavailable\r\n");
+        summary.stage = SUMMARY_MOTORS;
+        return;
     }
-    gimbal_frame_append("[MOTOR] %s | %s | %s | hold=%s pending=%s\r\n",
-                        motor[0], motor[1], motor[2], hold_captured ? "ON" : "OFF",
-                        gimbal_pending_axes(gimbal_state.running ? run_pending_mask : gimbal_state.hold_pending_mask));
+    if(summary.stage == SUMMARY_MOTORS) {
+        gimbal_frame_append(summary.motor_index == 0u ? "[MOTOR] " : " | ");
+        gimbal_append_motor(summary.motor_index++);
+        if(summary.motor_index == GIMBAL_AXIS_COUNT) summary.stage = SUMMARY_DIAGNOSTICS;
+        return;
+    }
+    gimbal_frame_append(" | hold=%s pending=%s\r\n", summary.hold ? "ON" : "OFF", gimbal_pending_axes(summary.pending));
     gimbal_frame_append(
         "[DIAG] static_resets=%lu last_static_event=%s | retry_Y/R/P=%lu/%lu/%lu imu_err=%lu run_wait=%lu log_drop=%lu",
         (unsigned long)imu_state->static_reset_count, attitude.reset_reason_str(imu_state->last_reset_reason),
-        (unsigned long)gimbal_state.command_retry_count[0],
-        (unsigned long)gimbal_state.command_retry_count[1],
-        (unsigned long)gimbal_state.command_retry_count[2],
-        (unsigned long)gimbal_state.imu_error_count, (unsigned long)gimbal_state.run_wait_count,
-        (unsigned long)gimbal_state.telemetry_dropped);
-    if(gimbal_state.stop_diag.valid) {
-        const GimbalStopDiagnostic* stopped = &gimbal_state.stop_diag;
+        (unsigned long)summary.state.command_retry_count[0],
+        (unsigned long)summary.state.command_retry_count[1],
+        (unsigned long)summary.state.command_retry_count[2],
+        (unsigned long)summary.state.imu_error_count, (unsigned long)summary.state.run_wait_count,
+        (unsigned long)summary.state.telemetry_dropped);
+    if(summary.state.stop_diag.valid) {
+        const GimbalStopDiagnostic* stopped = &summary.state.stop_diag;
         gimbal_frame_append(" | last_stop=%s@%lu axes=%s first_age=%lu/%lu/%lu stop_age=%lu/%lu/%lu",
-                            gimbal_stop_reason(), (unsigned long)stopped->stopped.time_ms, gimbal_diagnostic_axes(stopped->axis_mask),
+                            summary.stop_reason, (unsigned long)stopped->stopped.time_ms, gimbal_diagnostic_axes(stopped->axis_mask),
                             (unsigned long)stopped->first_bad.motor[0].age_ms,
                             (unsigned long)stopped->first_bad.motor[1].age_ms,
                             (unsigned long)stopped->first_bad.motor[2].age_ms,
@@ -1138,30 +1204,25 @@ static void gimbal_write_status(void) {
                             (unsigned long)stopped->stopped.motor[1].age_ms,
                             (unsigned long)stopped->stopped.motor[2].age_ms);
     }
-    char led[151] = "unavailable";
-    if(gimbal_config.ops->format_led_diagnostics != NULL) {
-        gimbal_config.ops->format_led_diagnostics(led, sizeof(led));
-        led[sizeof(led) - 1u] = '\0';
-    }
-    gimbal_frame_append("\r\n[LED] %s\r\n", led);
+    gimbal_frame_append("\r\n[LED] %s\r\n", summary.led);
+    summary.stage = SUMMARY_IDLE;
     gimbal_frame_send();
-    last_status_ms = gimbal_state.now_ms;
 }
 
-static void gimbal_format_motor(char* text, size_t capacity, unsigned axis) {
+static void gimbal_append_motor(unsigned axis) {
     static const char* const names[] = { "Y", "R", "P" };
-    const GimbalMotorFeedback* motor = &gimbal_state.motor[axis];
+    const GimbalMotorFeedback* motor = &summary.state.motor[axis];
     unsigned id = gimbal_config.motor_id[axis];
     if(motor->age_ms == UINT32_MAX) {
-        (void)snprintf(text, capacity, "%s#%u=WAIT age=NA", names[axis], id);
+        gimbal_frame_append("%s#%u=WAIT age=NA", names[axis], id);
     }
     else if(!motor->ready || !isfinite(motor->position)) {
-        (void)snprintf(text, capacity, "%s#%u=WAIT age=%lums", names[axis], id, (unsigned long)motor->age_ms);
+        gimbal_frame_append("%s#%u=WAIT age=%lums", names[axis], id, (unsigned long)motor->age_ms);
     }
     else {
-        (void)snprintf(text, capacity, "%s#%u pos=%.5frad(%.2fdeg) age=%lums", names[axis], id,
-                       (double)motor->position, (double)(motor->position * GIMBAL_RAD_TO_DEG),
-                       (unsigned long)motor->age_ms);
+        gimbal_frame_append("%s#%u pos=%.5frad(%.2fdeg) age=%lums", names[axis], id,
+                            (double)motor->position, (double)(motor->position * GIMBAL_RAD_TO_DEG),
+                            (unsigned long)motor->age_ms);
     }
 }
 
@@ -1171,6 +1232,8 @@ static const char* gimbal_pending_axes(uint8_t mask) {
 }
 
 static void gimbal_frame_begin(const char* kind) {
+    /* WAIT、FAULT 与显式查询优先，已开始的周期摘要只整帧丢弃一次 */
+    gimbal_cancel_summary();
     log_frame_length = 0u;
     log_frame_valid = true;
     ++log_frame_sequence;
