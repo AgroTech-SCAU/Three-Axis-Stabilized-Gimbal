@@ -458,13 +458,45 @@ def analyze_axis(axis, rows):
         describe(key, values)
 
 
+def summary_timing(rows, bus, summaries, path):
+    """按同一查询的 HAL 毫秒和 DWT 微秒做近似对照，不将串口段耗时当作净 CPU 时间"""
+    marks = [int(t) for t in re.findall(r"FRAME \d+ SUMMARY t=(\d+)ms", path.read_text(
+        encoding="utf-8-sig", errors="replace"))]
+    if not marks or any(m > MASK for m in marks) or any(delta(b, a) < 0 for a, b in zip(marks, marks[1:])):
+        raise ValueError("摘要帧头缺失或时标倒退，请只提供同一次启动的串口记录")
+    peaks = {k: (int(v), int(at)) for k, v, at in re.findall(r"(\w+)=(\d+)@(\d+)", summaries[1])}
+    queries = [r for r in rows if r["event"] == 4]
+    if not queries or any(k not in peaks for k in ("loop", "console", "gap")):
+        raise ValueError("缺少高擎查询双时标或分段峰值时标")
+    span = delta(bus["end_us"], bus["start_us"])
+    console_us, end = peaks["console"]
+    anchor = min(queries, key=lambda r: abs(delta(r["event_us"], end)))
+    start = delta(anchor["event_us"], bus["start_us"])
+    if not 0 <= start <= span:
+        raise ValueError("查询时标在采集窗口外")
+    # HAL 节拍量化会影响窗口边界，临界帧单列，不推断主机收到日志的时间
+    relative = [(m, start + 1000 * delta(m, anchor["attempt_ms"])) for m in marks]
+    inside = [m for m, t in relative if 1000 < t < span - 1000]
+    boundary = [m for m, t in relative if -1000 <= t <= span + 1000 and m not in inside]
+    point = delta(end, bus["start_us"])
+    nearby = [m for m, t in relative if -1000 <= t <= span + 1000
+              and point - console_us - 1000 <= t <= point + 1000]
+    return {"anchor_ms": anchor["attempt_ms"], "anchor_us": anchor["event_us"],
+            "summary_ms": inside, "boundary_ms": boundary, "near_console_peak_ms": nearby,
+            "console_end_us": end, "loop_end_us": peaks["loop"][1],
+            "gap_end_us": peaks["gap"][1], "gap_after_console_us": delta(peaks["gap"][1], end)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--timeline", type=Path, help="按事件时刻导出 CSV")
     parser.add_argument("--report", type=Path, help="导出窗口统计与保留段分位数 JSON")
+    parser.add_argument("--summary-log", type=Path, help="同一次启动的串口日志或摘要帧头，近似对照耗时峰值")
     args = parser.parse_args()
     paths = [p.resolve() for p in (args.log, args.timeline, args.report) if p]
+    if args.summary_log:
+        paths.append(args.summary_log.resolve())
     if len(set(paths)) != len(paths):
         parser.error("输入和导出文件必须互不相同")
     try:
@@ -479,6 +511,9 @@ def main():
         for axis in range(3):
             analyze_axis(axis, [r for r in rows if r["axis"] == axis])
         report = make_report(rows, bus, overwritten, summaries)
+        if args.summary_log:
+            report["summary_timing"] = summary_timing(rows, bus, summaries, args.summary_log)
+            print("摘要帧头与分段峰值的近似对照", report["summary_timing"])
         print(f"cancelled={bus.get('cancelled', 'unknown')} unresolved={report['unresolved_tx']}")
         for name, info in report["axes"].items():
             if "last_cancel" in info:
