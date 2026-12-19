@@ -40,7 +40,9 @@ GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalContr
         state->axis[i].filtered_goal = motor[i].position;
         state->axis[i].last_tick_us = now_us;
         state->axis[i].tick_sequence = measurement->sequence;
-        state->axis[i].last_us = now_us;
+        /* 同频轴首次跟随本轴下一帧，限速仍从接管时刻开始计时 */
+        const GimbalAxisConfig* tuning = &config->axis[i];
+        state->axis[i].last_us = tuning->feedback_jitter_us ? now_us - tuning->period_us : now_us;
         state->axis[i].sequence = measurement->sequence;
         state->axis[i].last_command_us = now_us;
         state->axis[i].feedback_sequence = motor[i].sequence;
@@ -114,7 +116,10 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
             axis->tick_sequence = measurement->sequence;
         }
         uint32_t elapsed = now_us - axis->last_us;
-        if(elapsed < tuning->period_us || axis->sequence == measurement->sequence ||
+        /* 正常反馈有小幅到达抖动，按实际 dt 限速，未提交成功时不提前重试 */
+        uint32_t interval = tuning->period_us;
+        if(axis->last_us == axis->last_command_us) interval -= tuning->feedback_jitter_us;
+        if(elapsed < interval || axis->sequence == measurement->sequence ||
            motor[i].sequence == axis->feedback_sequence) {
             continue; /* 已到期而反馈未到时，保留本次提交机会 */
         }
@@ -360,7 +365,8 @@ static bool gimbal_config_valid(const GimbalControlConfig* config) {
            !isfinite(axis->error_power) || axis->error_power < 1.0f || !isfinite(axis->error_reference) || axis->error_reference <= 0.0f ||
            !isfinite(axis->max_correction) || axis->max_correction <= 0.0f || !isfinite(axis->max_speed) || axis->max_speed <= 0.0f ||
            !isfinite(axis->command_speed) || axis->command_speed <= 0.0f || !isfinite(axis->goal_filter_s) || axis->goal_filter_s < 0.0f ||
-           axis->period_us == 0u || axis->max_step_us < axis->period_us || axis->feedback_max_age_ms == 0u ||
+           axis->period_us == 0u || axis->feedback_jitter_us >= axis->period_us ||
+           axis->max_step_us < axis->period_us || axis->feedback_max_age_ms == 0u ||
            axis->command_timeout_ms == 0u || axis->period_us > config->stall_timeout_us) {
             return false;
         }
