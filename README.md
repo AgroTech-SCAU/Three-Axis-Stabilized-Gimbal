@@ -264,13 +264,19 @@ python -B tools/summarize_yaw.py controller.log --report controller.json --timel
 
 ```powershell
 python -B tools/analyze_yaw.py wire.csv --report yaw.json --timeline yaw.csv
-python -B tools/analyze_yaw.py wire.csv --base-stop-us 6100000 --until-us 7400000 --bin-ms 250 --report stopped.json --timeline stopped.csv
+python -B tools/analyze_yaw.py wire.csv --base-stop-us 6100000 --until-us 7400000 --bin-ms 250 --check-speed --report stopped.json --timeline stopped.csv
 ```
 
 - `--base-stop-us` 是独立观测到底座停止的抓包时标，`--until-us` 排除人工干预、切换或其他事件起始时刻及以后的帧，均为同一时基的整数微秒，缺少停止时标时从首帧分段，不判断停后响应
 - 仅识别本机 R6 的标准帧 1 和固定 MIT 后六字节 `7F F0 10 01 07 FF`，只使用随后不足 3 ms 内的首个标准帧 0 且状态字节为 `11` 的八字节回包，此处字节为十六进制，时间相邻不证明因果关系
 - `segment` 隔开失能、模式请求与异常回包，`index` 在有停止标记时以停止为零向前后分段，`mit` 为线上位置请求，`YAW`、`ROLL`、`PITCH` 为回包位置，按各自帧的时标入段，时标相等时不推断先后
 - 核对每段采样数、首末时标、最大间隔和未匹配请求后，再读峰峰值及逐帧时间线，少于两点时没有峰峰值，缺段不补零，不把关节编码器当作底座或载荷姿态，不能由接近限位的请求认定实际碰撞
+
+`--check-speed` 在逐帧时间线追加 `feedback_speed_deg_s`，仅填写配对的 YAW 回包，JSON 每个 `YAW.velocity_check` 只比较本段首末有效回包之间的位移和速度积分，关闭选项时保留原输出格式
+
+- `delta_deg` 为末位置减首位置，`integral_deg` 为回包速度的梯形积分，`residual_deg` 为前者减后者，均以度计
+- `breaks` 统计段内相邻配对之间的可疑间隔，包括中间有未配对的 MIT 或使能回包、间隔非正或达到两个名义发送周期即 6 ms，任何一项出现或有效点不足两个时，本段比较结果为 `null`
+- 仅当位移绝对值超过两个位置码且积分绝对值超过一个速度码乘以时长时，`direction` 才分为 `same` 或 `opposite`，其余为 `small`，以上不判断实际丢帧、传感器时延或机械失稳
 
 ## 结构
 
