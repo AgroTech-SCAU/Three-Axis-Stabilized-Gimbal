@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import json
 import math
 import re
 import statistics
@@ -19,7 +20,7 @@ def delta(new, old):
     return ((new - old + (1 << 31)) & MASK) - (1 << 31)
 
 
-def read_dump(path):
+def read_dump(path, summaries_out=None):
     text = path.read_text(encoding="utf-8-sig", errors="replace")
     starts = list(re.finditer(r"TRACE count=(\d+) overwritten=(\d+)", text))
     if len(starts) != 1:
@@ -60,6 +61,8 @@ def read_dump(path):
         row["kind"] = EVENTS[row["event"]]
         row["motor"] = AXES[row["axis"]]
     rows.sort(key=lambda r: r["t_us"])
+    if summaries_out is not None:
+        summaries_out.extend(summaries)
     print(start[0], *summaries, sep="\n")
     return rows, bus, int(start[2])
 
@@ -71,6 +74,114 @@ def describe(name, values):
     p95 = values[math.ceil(0.95 * len(values)) - 1]
     print(f"  {name:<22} n={len(values):3} median={statistics.median(values):.4g}"
           f" p95={p95:.4g} max={values[-1]:.4g}")
+
+
+def frame_action(row):
+    """按项目实际帧头区分查询、位置请求和握手"""
+    data = bytes.fromhex(row["data"])[:row["dlc"]]
+    if row["axis"]:
+        if data.startswith(b"\x17\x01"):
+            return "query"
+        if len(data) == 8 and data.startswith(b"\x07\x35"):
+            return "target"
+        if data == b"\x01\x00\x00":
+            return "stop"
+    elif int(row["id"], 16) == 1 and len(data) == 8:
+        if data[:7] == b"\xff" * 7:
+            return {0xFD: "disable", 0xFC: "enable"}.get(data[7], "special")
+        return "mit"
+    elif int(row["id"], 16) == 0x7FF and data == b"\x01\x00\xcc" + bytes(5):
+        return "read_state"
+    return "other"
+
+
+def annotate_frames(rows):
+    """只有相邻的同轴已确认传输和回包才计算时差，记录的是时间关联"""
+    pending = {}
+    previous = None
+    for r in rows:
+        axis = r["axis"]
+        if r["event"] in (8, 9, 13):
+            action = r["action"] = frame_action(r)
+            if action == "mit":
+                r["mit_position_rad"] = int(r["data"][:4], 16) * 25 / 65535 - 12.5
+            if r["event"] == 8 and action in ("query", "disable", "enable", "read_state", "mit"):
+                pending[axis] = r
+            else:
+                pending.pop(axis, None)
+        if r["event"] == 10:
+            data = bytes.fromhex(r["data"])
+            if r["dlc"] != 8 or axis != 0 or data[0] & 15 != 1:
+                raise ValueError("达妙状态帧长度或电机 ID 不符")
+            r["dm_status"] = data[0] >> 4
+            r["dm_position_rad"] = int.from_bytes(data[1:3], "big") * 25 / 65535 - 12.5
+            r["dm_speed_rad_s"] = (data[3] * 16 + (data[4] >> 4)) * 90 / 4095 - 45
+            if previous and delta(r["rx_seq"], previous["rx_seq"]) == 1:
+                dt = r["t_us"] - previous["t_us"]
+                if dt > 0:
+                    dq = r["dm_position_rad"] - previous["dm_position_rad"]
+                    r["dm_position_delta_rad"] = dq
+                    r["dm_integral_residual_rad"] = dq - (
+                        r["dm_speed_rad_s"] + previous["dm_speed_rad_s"]) * dt * 0.5e-6
+            previous = r
+        if r["event"] in (5, 10):
+            tx = pending.pop(axis, None)
+            if tx and 0 < r["t_us"] - tx["t_us"] < (3000 if axis == 0 else HT_PERIOD_US):
+                r["preceding_tx"] = tx["action"]
+                r["tx_to_rx_us"] = r["t_us"] - tx["t_us"]
+                r["tx_marker"] = tx["marker"]
+
+
+def distribution(values):
+    values = sorted(values)
+    if not values:
+        return {"n": 0}
+    return {"n": len(values), "min": values[0], "median": statistics.median(values),
+            "p95": values[math.ceil(len(values) * 0.95) - 1], "max": values[-1]}
+
+
+def make_report(rows, bus, overwritten, summaries):
+    def numbers(line):
+        return {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", line)}
+
+    peak = numbers(summaries[1])
+    span = delta(bus["end_us"], bus["start_us"])
+    frame_bits = [(67 if r.get("extended", int(r["id"], 16) > 0x7FF) else 47) + 8 * r["dlc"]
+                  for r in rows if r["event"] in (5, 6, 7, 8, 10, 11, 12)
+                  and r["t_us"] < rows[-1]["t_us"]]
+    retained = rows[-1]["t_us"] - rows[0]["t_us"] if rows else 0
+    cancelled = bus.get("cancelled", 0)
+    report = {"window_us": span, "retained_us": retained, "overwritten": overwritten, "bus": bus,
+              "unresolved_tx": bus["queued"] - bus["confirmed"] - cancelled,
+              "loop_us": peak, "irq_service_us": numbers(summaries[2]), "axes": {}}
+    if retained and frame_bits:
+        # 仅统计已观测帧，经典 CAN 1 Mbit/s，含帧间隔，填充位给出保守上界
+        report["observed_load_pct"] = 100 * sum(frame_bits) / retained
+        report["observed_load_with_max_stuff_pct"] = 100 * sum(b + (b-14)//4 for b in frame_bits) / retained
+    if span and peak.get("loops"):
+        report["stage_wall_time_pct"] = {
+            k: 100 * peak["sum_" + k] / span for k in ("imu", "bus", "control", "console")}
+    for i, name in enumerate(AXES):
+        data = [r for r in rows if r["axis"] == i]
+        stats = numbers(summaries[3+i])
+        if stats.get("axis") != i:
+            raise ValueError("统计轴顺序或编号不符")
+        stats = {k: None if v == -2147483648 else v for k, v in stats.items()}
+        info = report["axes"][name] = {"window": stats}
+        for field in ("rx_gap_us", "tx_to_rx_us", "queue_us", "command_gap_us", "age_us", "imu_age_us",
+                      "step_urad", "dv_rad_s", "dm_position_rad", "dm_speed_rad_s", "dm_integral_residual_rad",
+                      "mit_position_rad", "mit_tx_gap_us", "query_tx_gap_us", "target_tx_gap_us"):
+            values = [r[field] for r in data if field in r]
+            if values:
+                info[field] = distribution(values)
+        info["cancelled"] = sum(r["event"] == 13 for r in data)
+        info["rx_count"] = sum(r["event"] in (5, 10) for r in data)
+        if i == 0:
+            info["mit_near_limit"] = sum(abs(r.get("mit_position_rad", 0)) >= math.radians(44.95) for r in data)
+            info["mit_requests"] = sum(r.get("action") == "mit" for r in data)
+        else:
+            info["max_abs_step_rad"] = max((abs(r["step_urad"]) / 1e6 for r in data if "step_urad" in r), default=None)
+    return report
 
 
 def analyze_axis(axis, rows):
@@ -91,6 +202,8 @@ def analyze_axis(axis, rows):
                 misses += waiting
                 waiting = 1
         if event in (5, 10):
+            if "tx_to_rx_us" in r:
+                metrics["tx_to_rx_us"].append(r["tx_to_rx_us"])
             waiting = 0
             if "rx" in previous:
                 r["rx_gap_us"] = t - previous["rx"]
@@ -131,7 +244,7 @@ def analyze_axis(axis, rows):
             metrics["queue_us"].append(r["queue_us"])
             data = bytes.fromhex(r["data"])[:r["dlc"]]
             if axis == 0:
-                group = "yaw"
+                group = r["action"]
             elif data.startswith(b"\x17\x01"):
                 group = "query"
             elif data.startswith(b"\x07\x35") and len(data) == 8:
@@ -155,37 +268,38 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--timeline", type=Path, help="按事件时刻导出 CSV")
+    parser.add_argument("--report", type=Path, help="导出窗口统计与保留段分位数 JSON")
     args = parser.parse_args()
+    paths = [p.resolve() for p in (args.log, args.timeline, args.report) if p]
+    if len(set(paths)) != len(paths):
+        parser.error("输入和导出文件必须互不相同")
     try:
-        rows, bus, overwritten = read_dump(args.log)
+        summaries = []
+        rows, bus, overwritten = read_dump(args.log, summaries)
+        annotate_frames(rows)
         print(f"unconfirmed={bus['queued'] - bus['confirmed']}")
         if overwritten or bus["dropped"] or bus["conflicts"] or bus["loss_events"]:
             print("记录有覆盖、丢失或配对冲突，以下仅统计保留行，不能据此断言电机缺帧")
         if not bus["stamps"] or (bus["queued"] and not bus["confirmed"]):
             print("硬件时标不可用，线上发帧时刻未知")
-        if not rows:
-            return
-        # 经典 CAN 含帧间隔，不含填充位，去掉跨出右边界的末帧
-        span = rows[-1]["t_us"] - rows[0]["t_us"]
-        bits = sum((67 if r.get("extended", int(r["id"], 16) > 0x7FF) else 47) + 8 * r["dlc"]
-                   for r in rows if r["event"] in (5, 6, 7, 8, 10, 11, 12) and r["t_us"] < rows[-1]["t_us"])
-        if span and bits:
-            print(f"retained_us={span} observed_load_estimate={100 * bits / span:.2f}%")
         for axis in range(3):
             analyze_axis(axis, [r for r in rows if r["axis"] == axis])
+        report = make_report(rows, bus, overwritten, summaries)
+        if "observed_load_pct" in report:
+            print(f"retained_us={report['retained_us']} observed_load_estimate={report['observed_load_pct']:.2f}%")
+        if args.report:
+            args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if len(rows) <= 20:
             for row in rows:
                 print(row["t_us"], row["motor"], row["kind"], row["id"], row["data"])
         if args.timeline:
-            if args.timeline.resolve() == args.log.resolve():
-                parser.error("导出文件与原始日志必须不同")
             keys = ["t_us", "motor", "kind"]
             keys.extend(sorted(set().union(*(r.keys() for r in rows)) - set(keys)))
             with args.timeline.open("w", newline="", encoding="utf-8-sig") as out:
                 writer = csv.DictWriter(out, fieldnames=keys)
                 writer.writeheader()
                 writer.writerows(rows)
-    except (ValueError, KeyError, OSError) as exc:
+    except (ValueError, KeyError, IndexError, OSError) as exc:
         parser.error(str(exc))
 
 
