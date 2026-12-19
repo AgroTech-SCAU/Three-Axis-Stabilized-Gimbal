@@ -51,7 +51,7 @@ static uint32_t s_last_can_diag_log_ms;
 static uint32_t s_seen_can_recovery_count;
 static const uint16_t s_ht_motor_ids[HT_QUERY_AXIS_COUNT] = { HT_PITCH_MOTOR_ID, HT_ROLL_MOTOR_ID };
 static const HtMotorDeviceProfile s_ht_motor_profiles[HT_QUERY_AXIS_COUNT] = {
-    { HT_PITCH_MOTOR_ID, HT_MOTOR_MODEL_4438_30 },
+    { HT_PITCH_MOTOR_ID, HT_MOTOR_MODEL_6056_36 },
     { HT_ROLL_MOTOR_ID, HT_MOTOR_MODEL_5047_36 },
 };
 static const HtMotorDriverConfig s_ht_driver_config = {
@@ -161,7 +161,7 @@ SystemStatus assemble_ht_motor(void) {
         return SYSTEM_STATUS_ERROR;
     }
     log_info("HT CAN started");
-    log_info("HT CAN cfg: Classic CAN IDs 2(4438-30),8(5047-36) on FDCAN1");
+    log_info("HT CAN cfg: Classic CAN IDs 2(6056-36),8(5047-36) on FDCAN1");
 
     log_info("HT driver init");
     status = ht_motor_instance.init(&config);
@@ -178,7 +178,7 @@ SystemStatus assemble_ht_motor(void) {
      */
     log_info("HT safe stop deferred to runtime; waiting for encoder feedback");
 
-    log_info("HT ready: Classic CAN pitch=4438-30(id=%u) roll=5047-36(id=%u) on FDCAN1",
+    log_info("HT ready: Classic CAN pitch=6056-36(id=%u) roll=5047-36(id=%u) on FDCAN1",
              HT_PITCH_MOTOR_ID,
              HT_ROLL_MOTOR_ID);
     return SYSTEM_STATUS_OK;

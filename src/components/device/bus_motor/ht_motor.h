@@ -39,6 +39,7 @@ typedef enum {
     HT_MOTOR_MODEL_UNKNOWN = 0u,
     HT_MOTOR_MODEL_4438_30,
     HT_MOTOR_MODEL_5047_36,
+    HT_MOTOR_MODEL_6056_36, /**< 当前未标定力矩系数，仅提供位置和速度 */
 } HtMotorModel;
 
 /** 单台电机型号配置，用于 Classic CAN int16 力矩修正 */

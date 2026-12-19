@@ -408,12 +408,11 @@ BusMotorStatus ht_motor_parse_feedback_frame(uint32_t frame_id,
     raw_torque = ht_motor_read_i16_le(&data[6]);
 
     slot->feedback.id = id;
-    slot->feedback.valid = BUS_MOTOR_FEEDBACK_POSITION |
-                           BUS_MOTOR_FEEDBACK_VELOCITY |
-                           BUS_MOTOR_FEEDBACK_TORQUE;
+    slot->feedback.valid = BUS_MOTOR_FEEDBACK_POSITION | BUS_MOTOR_FEEDBACK_VELOCITY;
     slot->feedback.position = ht_motor_position_from_raw(raw_position);
     slot->feedback.velocity = ht_motor_speed_from_raw(raw_speed);
     slot->feedback.torque = ht_motor_torque_from_raw(slot, raw_torque);
+    if(isfinite(slot->feedback.torque)) slot->feedback.valid |= BUS_MOTOR_FEEDBACK_TORQUE;
     slot->feedback.error_code = 0u;
     slot->has_feedback = true;
 
@@ -585,6 +584,6 @@ static float ht_motor_torque_from_raw(const HtMotorSlot* slot, int16_t raw) {
         return (float)raw * k + d;
     }
 
-    /* Unknown model: preserve a neutral generic scale rather than inventing a correction offset */
-    return (float)raw * 0.005f;
+    /* 未标定机型保留原始回包，不把未经校准的值标成 N·m */
+    return NAN;
 }
