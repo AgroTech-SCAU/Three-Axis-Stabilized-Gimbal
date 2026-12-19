@@ -105,11 +105,17 @@ typedef struct {
     const GimbalTraceOps* trace; /**< 可选，前台高擎时序观测接口，生命周期与装配一致 */
 } GimbalPortOps;
 
+typedef enum {
+    GIMBAL_BOOT_AUTO,
+    GIMBAL_BOOT_MANUAL,
+    GIMBAL_BOOT_OBSERVE,
+} GimbalBootMode;
+
 typedef struct {
     const GimbalPortOps* ops;
     GimbalControlConfig control;
     uint16_t motor_id[GIMBAL_AXIS_COUNT];
-    bool observe_only; /**< 诊断固件只允许释放和查询，忽略接管请求 */
+    GimbalBootMode boot_mode; /**< 默认自动增稳，手动启动等待 PA15，只读诊断禁止接管 */
     float hold_speed;
     uint32_t hold_period_ms;
     uint32_t hold_timeout_ms;

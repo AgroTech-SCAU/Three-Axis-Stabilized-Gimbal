@@ -176,9 +176,12 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
     gimbal_state.initialized = true;
     gimbal_state.fault_axis = GIMBAL_AXIS_COUNT;
     gimbal_state.blocker = GIMBAL_CONTROL_IMU_INVALID;
-    if(config->observe_only) {
+    if(config->boot_mode != GIMBAL_BOOT_AUTO) {
         gimbal_enter_manual();
-        log_info("GIMBAL PASSIVE BENCH; disable and query only");
+        if(config->boot_mode == GIMBAL_BOOT_OBSERVE)
+            log_info("GIMBAL PASSIVE BENCH; disable and query only");
+        else
+            log_info("GIMBAL MANUAL BENCH; wait for PA15");
     }
     else {
         log_info("GIMBAL starting; keep still");
@@ -207,8 +210,8 @@ void gimbal_process(void) {
     bool was_calibrated = gimbal_state.attitude_snapshot.calibrated;
     bool learning = !gimbal_state.running && !gimbal_state.manual && !gimbal_state.rearming &&
                     (!was_calibrated || (!gimbal_state.fault && gimbal_feedback_stationary()));
-    /* 只读台架没有 RUN 准备阶段，沿用静止窗口完成首次标定 */
-    if(gimbal_config.observe_only && !was_calibrated) learning = true;
+    /* 台架从释放状态启动，沿用静止窗口完成首次标定 */
+    if(gimbal_config.boot_mode != GIMBAL_BOOT_AUTO && !was_calibrated) learning = true;
     attitude.set_bias_learning(learning);
     AttitudeStatus imu_status = attitude.process(begin_us);
     (void)attitude.get_snapshot(&gimbal_state.attitude_snapshot);
@@ -299,7 +302,7 @@ bool gimbal_acknowledge_fault(void) {
 }
 
 bool gimbal_toggle_target_mode(void) {
-    if(!gimbal_state.initialized || gimbal_config.observe_only || gimbal_state.fault_latched) {
+    if(!gimbal_state.initialized || gimbal_config.boot_mode == GIMBAL_BOOT_OBSERVE || gimbal_state.fault_latched) {
         return false;
     }
     if(gimbal_state.running || gimbal_state.rearming) {
@@ -978,8 +981,10 @@ static void gimbal_handle_console_line(void) {
     }
     else if(strcmp(console_line, "help") == 0) {
         log_info("COMMANDS status | timing | trace on/ht/dump | log on/off | raw on/off | help");
-        if(gimbal_config.observe_only)
+        if(gimbal_config.boot_mode == GIMBAL_BOOT_OBSERVE)
             log_info("PASSIVE BENCH; no motor enable or control targets");
+        else if(gimbal_config.boot_mode == GIMBAL_BOOT_MANUAL)
+            log_info("MANUAL BENCH; press PA15 to toggle");
         else
             log_info("RUN auto; PA15 acknowledges fault");
     }
