@@ -5,6 +5,18 @@
 #error "GIMBAL_YAW_UNITY_BENCH requires the manual bench profile"
 #endif
 
+#ifdef GIMBAL_HT_RESPONSE_BENCH
+#if !defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH) || GIMBAL_HT_FEEDBACK_PERIOD_MS != 10u
+#error "GIMBAL_HT_RESPONSE_BENCH requires the manual 10 ms bench profile"
+#endif
+/* R15 同步调整两轴位置步长和速度指令，仅对照 ROLL 线性修正与双轴提速的组合效果 */
+#define HT_ROLL_ERROR_POWER 1.0f
+#define HT_CONTROL_SPEED    2.0f
+#else
+#define HT_ROLL_ERROR_POWER 1.1f
+#define HT_CONTROL_SPEED    1.5f
+#endif
+
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
 
 GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
@@ -77,11 +89,11 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .kp = 1.0f,
                     .kd = 0.001f,
                     .deadband = 0.0034906585f,
-                    .error_power = 1.1f,
+                    .error_power = HT_ROLL_ERROR_POWER,
                     .error_reference = 0.052359878f,
                     .max_correction = 3.0f,
-                    .max_speed = 1.5f,
-                    .command_speed = 1.5f,
+                    .max_speed = HT_CONTROL_SPEED,
+                    .command_speed = HT_CONTROL_SPEED,
                     .goal_filter_s = 0.020f,
                     .period_us = 10000u,
                     .feedback_jitter_us = GIMBAL_HT_FEEDBACK_PERIOD_MS == 10u ? 1000u : 0u,
@@ -103,8 +115,8 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .error_power = 1.0f,
                     .error_reference = 0.052359878f,
                     .max_correction = 30.0f,
-                    .max_speed = 1.5f,
-                    .command_speed = 1.5f,
+                    .max_speed = HT_CONTROL_SPEED,
+                    .command_speed = HT_CONTROL_SPEED,
                     .goal_filter_s = 0.020f,
                     .period_us = 10000u,
                     .feedback_jitter_us = GIMBAL_HT_FEEDBACK_PERIOD_MS == 10u ? 1000u : 0u,

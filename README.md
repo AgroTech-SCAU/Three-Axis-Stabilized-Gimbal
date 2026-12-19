@@ -4,7 +4,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 
 ## 使用
 
-**末次上板为 R12 手动启动对照版**　现场反馈 YAW 在这次扰动后能自行收敛，响应较慢，ROLL 与 PITCH 快动跟随、ROLL 到位超调仍待核对，R14 源码已将 YAW 外环 Kp 统一为 1，普通构建未上板验证，整机尚未验收
+**末次上板为 R15 手动启动调参版**　YAW 外环 Kp 保持 1，ROLL 指数改为 1.0，ROLL 和 PITCH 的位置步长上限与电机速度指令均按 2.0 rad/s，普通构建仍为指数 1.1 和 1.5 rad/s，整机尚未验收
 
 普通构建上电会自动接管，下文描述既有行为，禁止手推平台、手持底座重现或用手制动，异常时从安全位置切断动力，绿灯和复位均不能代替动力隔离
 
@@ -13,6 +13,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 | 不加台架宏 | 标定并自动进入增稳，沿用下列 PA15 流程 |
 | `GIMBAL_MANUAL_BENCH` | 先进入手动并完成静止标定，现场按 PA15 后才请求接管 |
 | `GIMBAL_MANUAL_BENCH` 加 `GIMBAL_YAW_UNITY_BENCH` | 兼容 R12 手动构建，旧宏仍要求手动启动，当前不再切换增益，R12 实测同时使用 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u` |
+| `GIMBAL_MANUAL_BENCH` 加 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u` 和 `GIMBAL_HT_RESPONSE_BENCH` | R15 手动启动，按 PA15 接管，两台高擎每拍最多推进 0.020 rad，准备保持速度和机械限位均不变，组合对照不能分离两项改动的贡献 |
 | `GIMBAL_PASSIVE_BENCH` | PA15 接管无效，发送端仅放行达妙失能、高擎停止和查询 |
 
 两种台架构建使用台架已切入的达妙 MIT 模式，均会发送 CAN 帧，不能用来被动监听另一台主控
@@ -93,7 +94,7 @@ USART1 使用 921600 baud、8N1，命令以 LF 或 CRLF 结束
 | `trace cancel` | 使用同一缓冲等待首次硬件取消，收集相邻事件后自动停采，仅收到 `trace dump` 才导出 |
 | `trace release` | 在 RUN 期间等待 PA15 请求退出，覆盖停止和维护重发，`trace dump` 读取，不切换模式 |
 | `trace yaw` | R10 按约 100 ms 汇总 YAW 外环，在线输出 `yaw_live`，`trace dump` 冻结并读取最近 512 段，不切换模式 |
-| `trace tilt` | R13 逐次记录 ROLL 和 PITCH 外环尝试与带符号的误差及反馈，合计保留 1024 行，R12 板上版本不支持 |
+| `trace tilt` | R13 逐次记录 ROLL 和 PITCH 外环尝试与带符号的误差及反馈，合计保留 1024 行，R12 不支持，R15 已包含 |
 | `trace vib` | 按 IMU 序号记录最近 1024 组三轴校正角速度、反馈和外环指令，由 `trace dump` 冻结和导出 |
 | `trace on` / `trace dump` | 开始记录最近 512 个控制提交和周期 MIT 发送事件，冻结记录后按时间顺序导出 CSV |
 | `log on` / `log off` | 开关 1 Hz 摘要 |
