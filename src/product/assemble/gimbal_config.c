@@ -36,6 +36,16 @@
 #define YAW_POSITION_KP 1.0f
 #endif
 
+/* R26 仅在 10 ms、3.14 rad/s 的高擎台架配置上比较横滚角速度阻尼 */
+#ifdef GIMBAL_ROLL_DAMPING_BENCH
+#ifndef GIMBAL_HT_SPEED_314_BENCH
+#error "GIMBAL_ROLL_DAMPING_BENCH requires GIMBAL_HT_SPEED_314_BENCH"
+#endif
+#define HT_ROLL_KD 0.012f
+#else
+#define HT_ROLL_KD 0.001f
+#endif
+
 #if defined(GIMBAL_HT_SPEED_314_BENCH) && !defined(GIMBAL_HT_RESPONSE_BENCH)
 #error "GIMBAL_HT_SPEED_314_BENCH requires GIMBAL_HT_RESPONSE_BENCH"
 #endif
@@ -133,7 +143,7 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .max_angle = TILT_LIMIT_RAD,
                     .protocol_limit = 20.58f,
                     .kp = 1.0f,
-                    .kd = 0.001f,
+                    .kd = HT_ROLL_KD,
                     .deadband = 0.0034906585f,
                     .error_power = HT_ROLL_ERROR_POWER,
                     .error_reference = 0.052359878f,
