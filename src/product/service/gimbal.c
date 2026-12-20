@@ -94,14 +94,14 @@ static void gimbal_update_imu_health(AttitudeStatus status, uint32_t now_us);
 static void gimbal_update_prepare_fault(void);
 static void gimbal_set_fault(GimbalFault reason, GimbalAxis axis, bool latched);
 static void gimbal_safety_stop(GimbalFault reason, GimbalAxis axis, GimbalControlStatus status);
-static bool gimbal_wait_for_run(GimbalFault reason, GimbalAxis axis, GimbalControlStatus status);
+static bool gimbal_wait_for_run(GimbalFault reason, GimbalAxis axis, GimbalControlStatus status, uint32_t now_us);
 static const char* gimbal_fault_name(GimbalFault reason);
 static const char* gimbal_blocker_name(GimbalControlStatus status);
 static const char* gimbal_motor_diagnostic_name(GimbalMotorDiagnosticReason reason);
 static const char* gimbal_diagnostic_axes(uint8_t mask);
 static const char* gimbal_stop_reason(void);
 static void gimbal_capture_input(GimbalInputDiagnostic* diagnostic, GimbalFault reason, GimbalControlStatus status, GimbalAxis axis);
-static void gimbal_write_wait_event(GimbalFault reason, GimbalControlStatus status);
+static void gimbal_write_wait_event(GimbalFault reason, GimbalControlStatus status, uint32_t now_us);
 static void gimbal_write_stop_event(void);
 static void gimbal_read_feedback(void);
 static void gimbal_update_measurement(void);
@@ -656,12 +656,28 @@ static void gimbal_capture_input(GimbalInputDiagnostic* diagnostic, GimbalFault 
     }
 }
 
-static void gimbal_write_wait_event(GimbalFault reason, GimbalControlStatus status) {
+static void gimbal_write_wait_event(GimbalFault reason, GimbalControlStatus status, uint32_t now_us) {
     static const char* const names[] = { "Y", "R", "P" };
     gimbal_frame_begin("WAIT");
     gimbal_frame_append("[WAIT] reason=%s input=%s axes=%s elapsed=%lu/%lums\r\n",
                         gimbal_fault_name(reason), gimbal_blocker_name(status), gimbal_diagnostic_axes(run_first_bad.axis_mask),
                         (unsigned long)run_first_bad.since_good_ms, (unsigned long)gimbal_config.run_recovery_ms);
+    if(status == GIMBAL_CONTROL_IMU_INVALID) {
+        /* 用触发等待的控制时标，避免格式化日志的耗时改变临界样本年龄 */
+        const AttitudeState* imu_state = attitude.get_state();
+        bool finite = isfinite(measurement.roll) && isfinite(measurement.pitch) && isfinite(measurement.yaw) &&
+                      isfinite(measurement.gyro[0]) && isfinite(measurement.gyro[1]) && isfinite(measurement.gyro[2]);
+        gimbal_frame_append("[WAIT_IMU] ref_us=%lu seq=%lu gyro_age_us=%lu acc_age_us=%lu limit_us=%lu "
+                            "flags=0x%lX raw_ok=%u snapshot_valid=%u calibrated=%u finite=%u "
+                            "errors=%lu rejected=%lu discontinuities=%lu\r\n",
+                            (unsigned long)now_us, (unsigned long)measurement.sequence,
+                            (unsigned long)(now_us - measurement.timestamp_us),
+                            (unsigned long)(now_us - measurement.acc_timestamp_us),
+                            (unsigned long)gimbal_config.control.imu_max_age_us, (unsigned long)imu_state->snapshot.sample.flags,
+                            (unsigned)gimbal_raw_imu_fresh(now_us), (unsigned)imu_state->snapshot.valid,
+                            (unsigned)imu_state->snapshot.calibrated, (unsigned)finite, (unsigned long)gimbal_state.imu_error_count,
+                            (unsigned long)imu_state->rejected_samples, (unsigned long)imu_state->discontinuity_count);
+    }
     for(unsigned i = 0u; i < GIMBAL_AXIS_COUNT; ++i) {
         const GimbalMotorDiagnostic* motor = &run_first_bad.motor[i];
         gimbal_frame_append("[%s#%u] reason=%s ready=%u age=%lums limit=%lums\r\n", names[i], (unsigned)gimbal_config.motor_id[i],
@@ -752,7 +768,7 @@ static void gimbal_safety_stop(GimbalFault reason, GimbalAxis axis, GimbalContro
     gimbal_write_stop_event();
 }
 
-static bool gimbal_wait_for_run(GimbalFault reason, GimbalAxis axis, GimbalControlStatus status) {
+static bool gimbal_wait_for_run(GimbalFault reason, GimbalAxis axis, GimbalControlStatus status, uint32_t now_us) {
     GimbalInputDiagnostic current;
     gimbal_capture_input(&current, reason, status, axis);
     if(!gimbal_state.run_waiting) {
@@ -762,7 +778,7 @@ static bool gimbal_wait_for_run(GimbalFault reason, GimbalAxis axis, GimbalContr
         /* 正常的低速反馈也可能短暂等待；整次 RUN 只额外打印首个 WAIT */
         if(!run_wait_logged) {
             run_wait_logged = true;
-            gimbal_write_wait_event(reason, status);
+            gimbal_write_wait_event(reason, status, now_us);
         }
     }
     run_wait_reason = reason;
@@ -875,7 +891,7 @@ static void gimbal_process_control(uint32_t now_us) {
                                                        gimbal_state.motor, now_us, command);
     gimbal_state.blocker = status;
     if(status == GIMBAL_CONTROL_IMU_INVALID || status == GIMBAL_CONTROL_MOTOR_INVALID) {
-        (void)gimbal_wait_for_run(GIMBAL_FAULT_CONTROL, GIMBAL_AXIS_COUNT, status);
+        (void)gimbal_wait_for_run(GIMBAL_FAULT_CONTROL, GIMBAL_AXIS_COUNT, status, now_us);
         return; /* 等待新数据时不调用控制器，不使用过期输入生成目标 */
     }
     if(status != GIMBAL_CONTROL_OK) {
@@ -920,7 +936,7 @@ static void gimbal_process_control(uint32_t now_us) {
         while((run_pending_mask & (1u << axis)) == 0u) {
             axis = (GimbalAxis)(axis + 1);
         }
-        (void)gimbal_wait_for_run(GIMBAL_FAULT_RUN_COMMAND, axis, GIMBAL_CONTROL_OK);
+        (void)gimbal_wait_for_run(GIMBAL_FAULT_RUN_COMMAND, axis, GIMBAL_CONTROL_OK, now_us);
     }
     else if(gimbal_state.run_waiting &&
             (uint32_t)(gimbal_state.now_ms - last_run_good_ms) > gimbal_config.run_recovery_ms) {

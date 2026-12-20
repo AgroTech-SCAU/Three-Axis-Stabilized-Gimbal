@@ -108,6 +108,8 @@ USART1 使用 921600 baud、8N1，命令以 LF 或 CRLF 结束
 
 R9 在提交本轮控制后，分 7 轮格式化同一拍的 1 Hz 周期摘要，帧头是快照时刻，显式 `status`、`timing`、WAIT 和 FAULT 仍立即处理，遇到抢占、日志切换或手动与故障状态变化时，未发送的旧摘要整帧丢弃一次，计入 `log_drop`，RAW 路径保持原样
 
+[R18 首次等待诊断](执行层实测.md#r18-首次-imu-等待诊断)仅在一次 RUN 的第一条 WAIT 由 IMU 触发时附加 `[WAIT_IMU]`，按同一拍的 `ref_us` 核对 `gyro_age_us` 和 `acc_age_us`，比较 `limit_us`，查看 `raw_ok`、`snapshot_valid`、`calibrated` 和 `finite`，已上板的 R16 没有此行
+
 状态包括 `STARTING`、`RUN`、`RUN_WAIT`、`MANUAL_WAIT`、`MANUAL`、`REARMING`、`SAFE_STOP`
 
 手动模式的 RAW 目标显示 `nan`，表示没有位置目标
