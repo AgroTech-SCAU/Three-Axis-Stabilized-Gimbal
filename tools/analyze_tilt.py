@@ -12,6 +12,9 @@ from analyze_ht import AXES, MASK, delta
 HEADER = ("ref_us,event_us,axis,imu_us,imu_seq,rx_us,rx_seq,q_urad,v_urads,error_urad,rate_urads,"
           "filtered_urad,base_urad,cmd_urad,accepted,limited,previous_cancelled")
 FIELDS = HEADER.split(",")
+TOTAL_HEADER = ("axis,first_us,last_us,max_gap_us,attempts,accepted,limited_accepted,"
+                "peak_error_us,peak_error_urad,peak_rate_urads")
+TOTAL_FIELDS = TOTAL_HEADER.split(",")
 MISSING = -(1 << 31)
 
 
@@ -19,7 +22,7 @@ def degrees(value):
     return math.degrees(value * 1e-6)
 
 
-def read_samples(path):
+def read_trace(path):
     text = path.read_text(encoding="utf-8-sig", errors="replace")
     starts = list(re.finditer(r"TRACE count=(\d+) overwritten=(\d+)", text))
     if len(starts) != 1:
@@ -47,7 +50,73 @@ def read_samples(path):
                delta(r["ref_us"], r["rx_us"])) < 0:
             raise ValueError("提交、IMU 或编码器时标不符")
         rows.append(r)
+    totals = read_totals(body, rows, overwritten)
+    return rows, overwritten, totals
+
+
+def read_samples(path):
+    rows, overwritten, _ = read_trace(path)
     return rows, overwritten
+
+
+def read_totals(body, rows, overwritten):
+    # R16 及更早记录只有末段，不从保留行外推全程
+    marker = body.partition("\n")[0].strip()
+    lines = [s for s in body.splitlines() if s.startswith("tilt_total,")]
+    if not lines and not marker:
+        return None
+    if (marker != f"tilt_axes={len(AXES)}" or len(lines) != len(AXES) + 1
+            or lines[0] != "tilt_total," + TOTAL_HEADER):
+        raise ValueError("三轴累计表头或记录缺失")
+    result = {}
+    for axis, line in enumerate(lines[1:]):
+        values = [int(v) for v in line.split(",")[1:]]
+        r = dict(zip(TOTAL_FIELDS, values, strict=True))
+        n, accepted, limited = r["attempts"], r["accepted"], r["limited_accepted"]
+        if (r["axis"] != axis or any(not 0 <= v <= MASK for v in values) or not limited <= accepted <= n
+                or max(values[-2:]) >= -MISSING or (not n and any(values[1:]))):
+            raise ValueError("三轴累计值越界或轴号不符")
+        span = (r["last_us"] - r["first_us"]) & MASK
+        if ((r["peak_error_us"] - r["first_us"]) & MASK) > span or not (
+                (n <= 1 and span == r["max_gap_us"] == 0)
+                or (n > 1 and 0 < r["max_gap_us"] <= span <= (n - 1) * r["max_gap_us"])):
+            raise ValueError("三轴累计时标不符")
+        tail = [p for p in rows if p["axis"] == axis]
+        if axis:
+            check_total(r, tail)
+        result[AXES[axis]] = {
+            "attempts": n, "accepted": accepted, "rejected": n - accepted, "limited_accepted": limited,
+            "limited_ratio": limited / accepted if accepted else None,
+            "first_us": r["first_us"] if n else None, "last_us": r["last_us"] if n else None,
+            "max_gap_us": r["max_gap_us"] if n > 1 else None,
+            "peak_error_us": r["peak_error_us"] if n else None,
+            "peak_abs_error_deg": degrees(r["peak_error_urad"]) if n else None,
+            "peak_abs_rate_dps": degrees(r["peak_rate_urads"]) if n else None,
+        }
+    if sum(result[ax]["attempts"] for ax in AXES[1:]) != len(rows) + overwritten:
+        raise ValueError("高擎累计次数与保留及覆盖行数不符")
+    return result
+
+
+def check_total(total, tail):
+    if not tail:
+        return
+    accepted = sum(p["accepted"] for p in tail)
+    limited = sum(p["accepted"] and p["limited"] for p in tail)
+    earlier = total["attempts"] - len(tail)
+    if (not 0 <= total["limited_accepted"] - limited <= total["accepted"] - accepted <= earlier
+            or total["last_us"] != tail[-1]["ref_us"]):
+        raise ValueError("高擎累计次数或结束时标与保留行不符")
+    # 板端峰值覆盖全部提交尝试，拒绝行也包含在内
+    peaks = {
+        "max_gap_us": max((delta(b["ref_us"], a["ref_us"]) for a, b in zip(tail, tail[1:])), default=0),
+        "peak_error_urad": max(abs(p["error_urad"]) for p in tail),
+        "peak_rate_urads": max(abs(p["rate_urads"]) for p in tail),
+    }
+    if any(total[k] < v or (not earlier and total[k] != v) for k, v in peaks.items()):
+        raise ValueError("高擎累计峰值与保留行不符")
+    if not earlier and total["first_us"] != tail[0]["ref_us"]:
+        raise ValueError("高擎累计起始时标与保留行不符")
 
 
 def step_summary(points):
@@ -108,7 +177,7 @@ def after_stop(points):
 
 
 def analyze(path, base_stop_us=None, timeline=None):
-    rows, overwritten = read_samples(path)
+    rows, overwritten, totals = read_trace(path)
     start, stop = rows[0]["ref_us"], rows[-1]["ref_us"]
     if base_stop_us is not None and (not 0 <= base_stop_us <= MASK
                                      or not 0 <= delta(base_stop_us, start) <= delta(stop, start)):
@@ -145,6 +214,8 @@ def analyze(path, base_stop_us=None, timeline=None):
         })
     report = {"source": path.name, "overwritten": overwritten, "first_us": start, "last_us": stop,
               "base_stop_us": base_stop_us, "axes": {}}
+    if totals is not None:
+        report["full_capture"] = totals
     for axis in AXES[1:]:
         subset = [p for p in points if p["axis"] == axis]
         report["axes"][axis] = summarize(subset)
@@ -176,8 +247,10 @@ def main():
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError) as error:
         parser.error(str(error))
+    for axis, data in report.get("full_capture", {}).items():
+        print("全程", axis, "尝试", data["attempts"], "已接受且限步", data["limited_accepted"])
     for axis, data in report["axes"].items():
-        print(axis, "尝试", data["attempts"], "已接受且限步", data.get("limited_accepted", 0))
+        print("保留段", axis, "尝试", data["attempts"], "已接受且限步", data.get("limited_accepted", 0))
 
 
 if __name__ == "__main__":

@@ -34,10 +34,21 @@ typedef struct {
 } AxisStats;
 
 typedef struct {
+    uint32_t first_us, last_us, max_gap_us;
+    uint32_t attempts, accepted, limited_accepted;
+    uint32_t peak_error_us;
+    float peak_error, peak_rate;
+} TiltTotal;
+
+typedef struct {
     const GimbalTraceOps* ops;
     GimbalTraceBus bus;
     GimbalTracePeak loop, gap, imu_end, motor_bus, control, console;
-    AxisStats axis[GIMBAL_AXIS_COUNT];
+    /* ht 与 tilt 互斥，各用本窗口内的分轴统计空间 */
+    union {
+        AxisStats axis[GIMBAL_AXIS_COUNT];
+        TiltTotal tilt[GIMBAL_AXIS_COUNT];
+    };
     uint32_t start, end, previous_begin, last_sequence;
     uint32_t loops, gap_over_ms;
     uint32_t imu_total, bus_total, control_total, console_total;
@@ -80,6 +91,7 @@ static union {
 } storage;
 _Static_assert(sizeof(storage.vibration) <= sizeof(storage.events), "trace RAM budget");
 _Static_assert(sizeof(storage.tilt) <= sizeof(storage.events), "tilt trace RAM budget");
+_Static_assert(sizeof(TiltTotal) <= sizeof(AxisStats), "tilt totals RAM budget");
 static TraceWindow window;
 static unsigned head, count, cursor, remaining, summary;
 static uint32_t overwritten, last_drain_us;
@@ -98,6 +110,8 @@ static void trace_vibration(const GimbalMeasurement* measurement, const GimbalMo
                             const GimbalControl* control);
 static int format_vibration(char* text, size_t size, const VibrationRow* row);
 static int format_tilt(char* text, size_t size, const TiltRow* row);
+static void trace_tilt_total(uint32_t ref_us, GimbalAxis axis, const GimbalAxisState* state, bool accepted);
+static int format_tilt_total(char* text, size_t size, unsigned axis);
 static void trace_yaw(uint32_t now_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                       const GimbalControl* control, bool rejected);
 static void trace_yaw_close(void);
@@ -134,6 +148,7 @@ void gimbal_trace_start_yaw(void) {
 void gimbal_trace_start_tilt(void) {
     gimbal_trace_start();
     tilt_mode = true;
+    memset(window.tilt, 0, sizeof(window.tilt));
 }
 
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us) {
@@ -176,11 +191,13 @@ void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasure
                          GimbalAxis axis, GimbalTraceEvent event, float target) {
     if(!recording || vib_mode || (ht_mode && axis == GIMBAL_AXIS_YAW)) return;
     if(tilt_mode) {
-        if((axis != GIMBAL_AXIS_ROLL && axis != GIMBAL_AXIS_PITCH) ||
-           (event != TRACE_TARGET_ACCEPTED && event != TRACE_TARGET_REJECTED)) return;
+        if((unsigned)axis >= GIMBAL_AXIS_COUNT || (event != TRACE_TARGET_ACCEPTED && event != TRACE_TARGET_REJECTED)) return;
+        /* 三轴累计值覆盖本次采集，周期 MIT 入队不重复计入 YAW 外环 */
+        const GimbalAxisState* state = &control->axis[axis];
+        trace_tilt_total(ref_us, axis, state, event == TRACE_TARGET_ACCEPTED);
+        if(axis == GIMBAL_AXIS_YAW) return;
         /* 提交后、拒绝回滚前保存同一拍的候选值，采集时不做串口格式化 */
         const GimbalMotorFeedback* motor = &motors[axis];
-        const GimbalAxisState* state = &control->axis[axis];
         storage.tilt[head] = (TiltRow){
             .ref_us = ref_us, .event_us = event_us, .axis = axis,
             .imu_us = measurement->timestamp_us, .imu_sequence = measurement->sequence,
@@ -209,7 +226,7 @@ void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement,
                           const GimbalControl* control) {
     if(!recording) return;
     if(tilt_mode) {
-        if(count && !control->running) trace_stop();
+        if(!control->running && (count || window.tilt[GIMBAL_AXIS_YAW].attempts)) trace_stop();
         return;
     }
     if(yaw_mode) {
@@ -324,9 +341,11 @@ void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_
         if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) header_pending = false;
     }
     else if(header_pending && tilt_mode) {
-        length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu\r\n"
+        length = snprintf(line, sizeof(line), "TRACE count=%u overwritten=%lu tilt_axes=%u\r\n"
             "tilt,ref_us,event_us,axis,imu_us,imu_seq,rx_us,rx_seq,q_urad,v_urads,error_urad,rate_urads,"
-            "filtered_urad,base_urad,cmd_urad,accepted,limited,previous_cancelled\r\n", count, (unsigned long)overwritten);
+            "filtered_urad,base_urad,cmd_urad,accepted,limited,previous_cancelled\r\n"
+            "tilt_total,axis,first_us,last_us,max_gap_us,attempts,accepted,limited_accepted,"
+            "peak_error_us,peak_error_urad,peak_rate_urads\r\n", count, (unsigned long)overwritten, (unsigned)GIMBAL_AXIS_COUNT);
         if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) header_pending = false;
     }
     else if(header_pending && vib_mode) {
@@ -341,6 +360,10 @@ void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_
             count, (unsigned long)overwritten, ht_mode ? "ht" : "trace",
             ht_mode ? ",error_urad,gyro_urads,vel_urads,filtered_urad,limited,observed,due_ms,attempt_ms,result,rx_seq,request_us,marker,extended,id,dlc,data" : "");
         if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) header_pending = false;
+    }
+    else if(tilt_mode && summary < GIMBAL_AXIS_COUNT) {
+        length = format_tilt_total(line, sizeof(line), summary);
+        if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) ++summary;
     }
     else if(ht_mode && summary < TRACE_SUMMARY_LINES) {
         length = format_summary(line, sizeof(line));
@@ -403,6 +426,38 @@ static void trace_save(uint32_t ref_us, const GimbalMeasurement* measurement, co
 
 static long trace_microradians(float radians) {
     return isfinite(radians) && fabsf(radians) <= 2147.0f ? (long)(radians * 1.0e6f) : INT32_MIN;
+}
+
+static void trace_tilt_total(uint32_t ref_us, GimbalAxis axis, const GimbalAxisState* state, bool accepted) {
+    TiltTotal* total = &window.tilt[axis];
+    if(!total->attempts) {
+        total->first_us = ref_us;
+        total->peak_error_us = ref_us;
+    }
+    else {
+        uint32_t gap = ref_us - total->last_us;
+        if(gap > total->max_gap_us) total->max_gap_us = gap;
+    }
+    total->last_us = ref_us;
+    ++total->attempts;
+    if(accepted) {
+        ++total->accepted;
+        if(state->rate_limited) ++total->limited_accepted;
+    }
+    float error = fabsf(state->error);
+    if(error > total->peak_error) {
+        total->peak_error = error;
+        total->peak_error_us = ref_us;
+    }
+    total->peak_rate = fmaxf(total->peak_rate, fabsf(state->rate));
+}
+
+static int format_tilt_total(char* text, size_t size, unsigned axis) {
+    const TiltTotal* r = &window.tilt[axis];
+    return snprintf(text, size, "tilt_total,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%ld,%ld\r\n",
+        axis, (unsigned long)r->first_us, (unsigned long)r->last_us, (unsigned long)r->max_gap_us,
+        (unsigned long)r->attempts, (unsigned long)r->accepted, (unsigned long)r->limited_accepted,
+        (unsigned long)r->peak_error_us, trace_microradians(r->peak_error), trace_microradians(r->peak_rate));
 }
 
 static void trace_yaw_close(void) {

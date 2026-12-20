@@ -66,7 +66,7 @@ void gimbal_trace_start(void);
 void gimbal_trace_start_vibration(void);
 /** @brief 仅观测 YAW 外环尝试，分段在线输出并保留最近记录，不切换模式 */
 void gimbal_trace_start_yaw(void);
-/** @brief 逐次保留 ROLL 和 PITCH 的外环提交、误差与反馈，退出增稳后停采 */
+/** @brief 累计三轴外环统计，逐次保留最近的 ROLL 和 PITCH 提交、误差与反馈，退出增稳后停采 */
 void gimbal_trace_start_tilt(void);
 /** @brief 开启高擎专用窗口，ops 在整个窗口内有效 */
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us);
