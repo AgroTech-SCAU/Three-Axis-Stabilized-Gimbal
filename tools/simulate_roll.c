@@ -1,0 +1,130 @@
+/* 仅供主机比较 ROLL 到位过程，直接调用产品外环，不访问硬件 */
+#include "gimbal_config.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// ! ========================= 变 量 声 明 ========================= ! //
+
+typedef struct {
+    const char* name;
+    double a, b, c, d;
+} Servo;
+
+typedef struct {
+    double angle_deg;
+    int ticks;
+} Move;
+
+static const double rad = 0.017453292519943295;
+static const double quantum = 0.036;
+
+/* 由 R25 与 R22 的 ROLL 回包和随后的位置请求拟合，取样周期 10 ms */
+static const Servo models[] = {
+    {"r25",       0.60772572, 0.05213732, 0.32275136,  0.00000000},
+    {"r25_22s",   0.52570224, 0.06571511, 0.39173516,  0.00000000},
+    {"r25_55s",   0.62874928, 0.06468529, 0.28285020,  0.00000000},
+    {"r25_d",     0.64288249, 0.05536593, 0.38198736, -0.09904204},
+    {"r25_22s_d", 0.59568921, 0.07053330, 0.47405084, -0.15875660},
+    {"r25_55s_d", 0.70401073, 0.07139182, 0.42329036, -0.22574326},
+    {"r22_d",     0.74362193, 0.06924639, 0.31276433, -0.15469995},
+};
+
+// ! ========================= 私 有 函 数 声 明 ========================= ! //
+
+static double base_angle(Move motion, int ramp, int tick);
+static int simulate(Servo model, Move motion, int ramp, int delay, int timeline);
+
+// ! ========================= 接 口 函 数 实 现 ========================= ! //
+
+int main(int argc, char** argv) {
+    const Move moves[] = {{5, 24}, {15, 30}, {15, 19}, {20, 20}, {25, 20}, {20, 16}};
+    int timeline = argc > 1 && strcmp(argv[1], "timeline") == 0;
+    if(timeline) puts("model,angle_deg,move_ms,ramp_ms,delay_ms,ms,base_deg,roll_deg,encoder_deg,request_deg");
+    else puts("model,angle_deg,move_ms,ramp_ms,delay_ms,overshoot_deg,rms_deg,peak_deg,settle_ms,residual_deg,limited");
+    for(size_t m = 0; m < sizeof(models) / sizeof(models[0]); ++m) {
+        for(size_t j = 0; j < sizeof(moves) / sizeof(moves[0]); ++j) {
+            for(int sign = -1; sign <= 1; sign += 2) {
+                Move move = moves[j];
+                move.angle_deg *= sign;
+                for(int ramp = 2; ramp <= 6; ramp += 4) {
+                    for(int delay = 0; delay <= 1; ++delay) {
+                        if(!simulate(models[m], move, ramp, delay, timeline)) return EXIT_FAILURE;
+                    }
+                }
+            }
+        }
+    }
+    return EXIT_SUCCESS;
+}
+
+// ! ========================= 私 有 函 数 实 现 ========================= ! //
+
+static double base_angle(Move motion, int ramp, int tick) {
+    /* 梯形速度，起步和刹车时间相同，结束后底座停在新位置 */
+    if(tick >= motion.ticks) return motion.angle_deg;
+    double speed = motion.angle_deg / (motion.ticks - ramp);
+    int left = motion.ticks - tick;
+    if(tick < ramp) return speed * tick * tick / (2 * ramp);
+    if(left < ramp) return motion.angle_deg - speed * left * left / (2 * ramp);
+    return speed * (tick - 0.5 * ramp);
+}
+
+static int simulate(Servo model, Move motion, int ramp, int delay, int timeline) {
+    const GimbalControlConfig cfg = gimbal_project_config(NULL).control;
+    const int axis = GIMBAL_AXIS_ROLL;
+    GimbalControl state = {0};
+    GimbalMotorFeedback motors[GIMBAL_AXIS_COUNT] = {0};
+    GimbalMeasurement obs = {.valid = true};
+    GimbalMotorCommand commands[GIMBAL_AXIS_COUNT];
+    double q = 0, dq = 0, u = 0, du = 0, request = 0, previous = 0;
+    double over = 0, square = 0, peak = 0;
+    int settle = 0, limited = 0;
+    for(int j = 0; j < GIMBAL_AXIS_COUNT; ++j) motors[j].ready = motors[j].velocity_valid = true;
+    if(gimbal_control_start(&state, &cfg, &obs, motors, 0) != GIMBAL_CONTROL_OK) return 0;
+    for(int i = 1; i <= motion.ticks + 100; ++i) {
+        uint32_t us = (uint32_t)i * 10000u;
+        double base = base_angle(motion, ramp, i);
+        double roll = base + q;
+        obs.timestamp_us = obs.acc_timestamp_us = us;
+        ++obs.sequence;
+        obs.roll = (float)(roll * rad);
+        obs.gyro[0] = (float)((roll - previous) * rad / 0.010);
+        previous = roll;
+        for(int j = 0; j < GIMBAL_AXIS_COUNT; ++j) {
+            motors[j].rx_timestamp_us = us;
+            ++motors[j].sequence;
+        }
+        motors[axis].position = (float)(round(q / quantum) * quantum * rad);
+        if(gimbal_control_update(&state, &cfg, &obs, motors, us, commands) != GIMBAL_CONTROL_OK) return 0;
+        if(!commands[axis].updated || !isfinite(commands[axis].position)) return 0;
+        limited += state.axis[axis].rate_limited;
+        /* 编码器以最近码值反馈，位置请求沿用高擎协议向零截断 */
+        double last = request;
+        request = truncf(commands[axis].position / 6.283185307f * 10000.0f) * quantum;
+        if(i <= motion.ticks) {
+            square += roll * roll;
+            peak = fmax(peak, fabs(roll));
+        }
+        if(i >= motion.ticks) {
+            over = fmax(over, -copysign(1.0, motion.angle_deg) * roll);
+            if(fabs(roll) > 0.5) settle = (i - motion.ticks + 1) * 10;
+        }
+        if(timeline) printf("%s,%.0f,%d,%d,%d,%d,%.6f,%.6f,%.6f,%.6f\n", model.name, motion.angle_deg,
+                            motion.ticks * 10, ramp * 10, delay * 10, i * 10, base, roll, q, request);
+        /* 本拍反馈在本拍请求之前，额外时延只作用于电机输入 */
+        double applied = delay ? last : request;
+        double change = applied - u;
+        dq = model.a * dq + model.b * (applied - q) + model.c * change + model.d * du;
+        q += dq;
+        u = applied;
+        du = change;
+        if(!isfinite(q) || fabs(q * rad) > cfg.axis[axis].max_angle) return 0;
+    }
+    if(!timeline) printf("%s,%.0f,%d,%d,%d,%.6f,%.6f,%.6f,%d,%.6f,%d\n", model.name, motion.angle_deg,
+                        motion.ticks * 10, ramp * 10, delay * 10, over, sqrt(square / motion.ticks),
+                        peak, settle > 500 ? -1 : settle, fabs(previous), limited);
+    return 1;
+}
