@@ -188,6 +188,8 @@ YAW 按 3 ms 最小间隔，在 IMU 和本轴反馈更新后独立生成位置�
 
 [台架记录与验收条件](执行层实测.md)区分静止、单轴、组合、底座扰动和模式切换
 
+`capture_ht.py`、`analyze_ht.py`、`summarize_ht.py` 和 `analyze_yaw.py` 共用 `--yaw-limit-deg`，记录 `yaw_limit_deg` 并按距边界 0.05° 统计近限位请求，R22 起默认 120，板上 R20 和其他 R22 以前的记录指定 45，不能按文件名推断限位
+
 安装 pyserial 后可让 [采集脚本](tools/capture_ht.py) 核对指定模式、开窗和冻结，目录必须未使用过，`--build` 是操作者填写的镜像标识，脚本不切换模式
 
 ```powershell
@@ -197,13 +199,13 @@ python -B tools/capture_ht.py build/bench-logs/still-01 --port COM10 --state MAN
 使用 `--watch-cancel` 时要求固件支持 `trace cancel`，`--seconds` 指主机从发出开窗命令到请求导出的时间，若已触发，板上实际统计区间可以更短，触发窗口用于定位，不用它估算连续全程发送成功率
 
 ```powershell
-python -B tools/capture_ht.py build/bench-logs/observe-01 --port COM10 --state RUN --case still --build manual-10ms-r6 --seconds 8 --watch-cancel
+python -B tools/capture_ht.py build/bench-logs/observe-01 --port COM10 --state RUN --case still --build manual-10ms-r6 --yaw-limit-deg 45 --seconds 8 --watch-cancel
 ```
 
 `--watch-release` 只与 `--case mode --state RUN` 搭配使用，和 `--watch-cancel` 互斥，需已通过隔离验证并获准上板的诊断版，由现场操作者切换，脚本只记录
 
 ```powershell
-python -B tools/capture_ht.py build/bench-logs/exit-01 --port COM10 --state RUN --case mode --build manual-10ms-r8 --seconds 8 --watch-release
+python -B tools/capture_ht.py build/bench-logs/exit-01 --port COM10 --state RUN --case mode --build manual-10ms-r8 --yaw-limit-deg 45 --seconds 8 --watch-release
 ```
 
 `release.triggered=false` 表示未捕获退出，已触发时 `manual_after_us` 为首次满足手动条件的时差，`axes` 按轴给出硬件确认的帧起点 `tx_us`、被取消请求的时刻 `cancel_us` 和后续反馈 `feedback_us`，均以退出请求为零
@@ -224,9 +226,9 @@ status
 每个工况、每版固件单独保存一份含完整导出的日志，分别覆盖静止、ROLL、PITCH、带 YAW 的组合扰动，在仓库根目录用 Python 3 标准库运行
 
 ```powershell
-python tools/analyze_ht.py A.log --timeline A.csv --report A.json
-python tools/analyze_ht.py B.log --timeline B.csv --report B.json
-python -B tools/analyze_ht.py A.log --summary-log live.log --report timing.json
+python tools/analyze_ht.py A.log --yaw-limit-deg 45 --timeline A.csv --report A.json
+python tools/analyze_ht.py B.log --yaw-limit-deg 45 --timeline B.csv --report B.json
+python -B tools/analyze_ht.py A.log --yaw-limit-deg 45 --summary-log live.log --report timing.json
 ```
 
 - `--summary-log` 使用同一次启动的完整串口记录或其摘要帧头，`summary_timing` 以距离串口段峰值最近的高擎查询关联 HAL 毫秒和 DWT 微秒，窗口边缘 ±1 ms 的摘要单列为 `boundary_ms`，峰值区间两端各放宽 1 ms 只用来筛选相邻帧，避免跨复位或跨多圈拼接
@@ -285,8 +287,8 @@ python -B tools/summarize_yaw.py controller.log --report controller.json --timel
 [独立记录分析](tools/analyze_yaw.py)只读上述单通道抓包，不连接主控，断电后也可处理外部设备保存的数据，以下时标仅为格式示例
 
 ```powershell
-python -B tools/analyze_yaw.py wire.csv --report yaw.json --timeline yaw.csv
-python -B tools/analyze_yaw.py wire.csv --base-stop-us 6100000 --until-us 7400000 --bin-ms 250 --check-speed --report stopped.json --timeline stopped.csv
+python -B tools/analyze_yaw.py wire.csv --yaw-limit-deg 45 --report yaw.json --timeline yaw.csv
+python -B tools/analyze_yaw.py wire.csv --yaw-limit-deg 45 --base-stop-us 6100000 --until-us 7400000 --bin-ms 250 --check-speed --report stopped.json --timeline stopped.csv
 ```
 
 - `--base-stop-us` 是独立观测到底座停止的抓包时标，`--until-us` 排除人工干预、切换或其他事件起始时刻及以后的帧，均为同一时基的整数微秒，缺少停止时标时从首帧分段，不判断停后响应

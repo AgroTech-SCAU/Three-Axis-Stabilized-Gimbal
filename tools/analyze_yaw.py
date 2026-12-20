@@ -8,7 +8,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
-from analyze_ht import AXES, HT_POSITION_RAD, dm_speed_code, dm_speed_rad_s
+from analyze_ht import (AXES, HT_POSITION_RAD, YAW_LIMIT_DEG, add_yaw_limit_argument,
+                        dm_speed_code, dm_speed_rad_s, yaw_near_limit_deg)
 from compare_can import RX, read_wire
 
 
@@ -67,7 +68,9 @@ def check_velocity(points, samples):
             "residual_deg": displacement - integral, "direction": direction}
 
 
-def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None, check_speed=False):
+def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None, check_speed=False,
+            yaw_limit_deg=YAW_LIMIT_DEG):
+    threshold = yaw_near_limit_deg(yaw_limit_deg)
     frames = read_wire(path)
     start, end = frames[0][0], frames[-1][0]
     if bin_ms <= 0:
@@ -140,11 +143,11 @@ def analyze(path, base_stop_us=None, until_us=None, bin_ms=250, timeline=None, c
         left = anchor + width * index
         rows.append({"segment": segment, "index": index, "bin_start_us": max(start, left),
                      "bin_end_exclusive_us": min(left + width, cutoff),
-                     "near_limit_requests": sum(abs(x) >= 44.95 for _, x in values["mit"]),
+                     "near_limit_requests": sum(abs(x) >= threshold for _, x in values["mit"]),
                      **{name: movement(values[name]) for name in FIELDS}})
         if check_speed:
             rows[-1]["YAW"]["velocity_check"] = check_velocity(values["YAW"], samples)
-    return {"source": path.name, "first_us": start, "last_us": end,
+    return {"source": path.name, "yaw_limit_deg": yaw_limit_deg, "first_us": start, "last_us": end,
             "base_stop_us": base_stop_us, "until_exclusive_us": cutoff, "bin_ms": bin_ms,
             "counts": dict(counts), "mit_without_pair": counts["mit"] - counts["paired"], "bins": rows}
 
@@ -158,13 +161,15 @@ def main():
     parser.add_argument("--timeline", type=Path, help="可选的逐帧位置时间线")
     parser.add_argument("--check-speed", action="store_true", help="比较 YAW 回包位移与速度积分并在时间线补充速度")
     parser.add_argument("--report", required=True, type=Path)
+    add_yaw_limit_argument(parser)
     args = parser.parse_args()
     if args.report.resolve() == args.wire.resolve():
         parser.error("报告不能覆盖原始抓包")
     try:
         if args.timeline and args.timeline.resolve() == args.report.resolve():
             raise ValueError("时间线与报告需要不同的文件名")
-        result = analyze(args.wire, args.base_stop_us, args.until_us, args.bin_ms, args.timeline, args.check_speed)
+        result = analyze(args.wire, args.base_stop_us, args.until_us, args.bin_ms, args.timeline,
+                         args.check_speed, args.yaw_limit_deg)
         args.report.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except (OSError, ValueError) as error:
         parser.error(str(error))

@@ -8,7 +8,8 @@ import re
 import time
 from pathlib import Path
 
-from analyze_ht import AXES, analyze_axis, annotate_frames, make_report, read_dump
+from analyze_ht import (AXES, YAW_LIMIT_DEG, add_yaw_limit_argument, analyze_axis, annotate_frames,
+                        make_report, read_dump)
 
 
 def command(port, text):
@@ -25,7 +26,8 @@ def receive(port, seconds, until=None):
     return bytes(buf)
 
 
-def capture(port, folder, state, seconds, watch_cancel=False, watch_release=False):
+def capture(port, folder, state, seconds, watch_cancel=False, watch_release=False,
+            yaw_limit_deg=YAW_LIMIT_DEG):
     if watch_release and (watch_cancel or state != "RUN"):
         raise ValueError("退出观测仅适用于 RUN，不能同时等待硬件取消")
     command(port, "status")
@@ -71,7 +73,7 @@ def capture(port, folder, state, seconds, watch_cancel=False, watch_release=Fals
                 annotate_frames(rows)
                 for axis in range(len(AXES)):
                     analyze_axis(axis, [r for r in rows if r["axis"] == axis])
-                report = make_report(rows, bus, overwritten, summaries)
+                report = make_report(rows, bus, overwritten, summaries, yaw_limit_deg)
         except (ValueError, KeyError, IndexError) as exc:
             print(f"第 {attempt} 次导出不可用，{exc}")
             continue
@@ -97,6 +99,7 @@ def main():
     watch = p.add_mutually_exclusive_group()
     watch.add_argument("--watch-release", action="store_true", help="仅观察 RUN 下由 PA15 触发的退出，不切换模式")
     watch.add_argument("--watch-cancel", action="store_true", help="首次硬件取消后由主控自动停采，到计划时长再导出")
+    add_yaw_limit_argument(p)
     args = p.parse_args()
     if args.watch_release and (args.state != "RUN" or args.case != "mode"):
         p.error("退出观测需要 --state RUN --case mode")
@@ -112,7 +115,8 @@ def main():
         port.dtr = port.rts = False
         port.port = args.port
         with port:
-            report = capture(port, args.folder, args.state, args.seconds, args.watch_cancel, args.watch_release)
+            report = capture(port, args.folder, args.state, args.seconds, args.watch_cancel,
+                             args.watch_release, args.yaw_limit_deg)
         report.update(case=args.case, build=args.build, expected_state=args.state)
         (args.folder / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(args.folder / report["source"])

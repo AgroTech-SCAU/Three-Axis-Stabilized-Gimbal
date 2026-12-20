@@ -16,6 +16,19 @@ MASK = (1 << 32) - 1
 HT_PERIOD_US = 10000
 HT_POSITION_RAD = math.tau / 10000
 HT_SPEED_RAD_S = math.tau / 4000
+YAW_LIMIT_DEG = 120
+YAW_LIMITS = (45, YAW_LIMIT_DEG)
+
+
+def add_yaw_limit_argument(parser):
+    parser.add_argument("--yaw-limit-deg", type=int, choices=YAW_LIMITS, default=YAW_LIMIT_DEG,
+                        help="本次固件的 YAW 关节限位绝对值，R21 及以前选 45，R22 起默认 120")
+
+
+def yaw_near_limit_deg(limit_deg):
+    if limit_deg not in YAW_LIMITS:
+        raise ValueError("YAW 限位应为 45 或 120 度")
+    return limit_deg - 0.05
 
 
 def delta(new, old):
@@ -316,7 +329,7 @@ def release_timeline(rows, bus, overwritten):
     return timeline
 
 
-def make_report(rows, bus, overwritten, summaries):
+def make_report(rows, bus, overwritten, summaries, yaw_limit_deg=YAW_LIMIT_DEG):
     def numbers(line):
         return {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", line)}
 
@@ -327,7 +340,8 @@ def make_report(rows, bus, overwritten, summaries):
                   and r["t_us"] < rows[-1]["t_us"]]
     retained = rows[-1]["t_us"] - rows[0]["t_us"] if rows else 0
     cancelled = bus.get("cancelled", 0)
-    report = {"window_us": span, "retained_us": retained, "overwritten": overwritten, "bus": bus,
+    report = {"yaw_limit_deg": yaw_limit_deg, "window_us": span, "retained_us": retained,
+              "overwritten": overwritten, "bus": bus,
               "unresolved_tx": bus["queued"] - bus["confirmed"] - cancelled,
               "loop_us": peak, "irq_service_us": numbers(summaries[2]), "axes": {}}
     if "watch_release" in bus:
@@ -374,7 +388,9 @@ def make_report(rows, bus, overwritten, summaries):
             raise ValueError("分轴取消计数与保留事件不符")
         info["rx_count"] = sum(r["event"] in (5, 10) for r in data)
         if i == 0:
-            info["mit_near_limit"] = sum(abs(r.get("mit_position_rad", 0)) >= math.radians(44.95) for r in data)
+            threshold = math.radians(yaw_near_limit_deg(yaw_limit_deg))
+            info["mit_near_limit"] = sum(abs(r["mit_position_rad"]) >= threshold
+                                         for r in data if "mit_position_rad" in r)
             info["mit_requests"] = sum(r.get("action") == "mit" for r in data)
         else:
             info["max_abs_step_rad"] = max((abs(r["step_urad"]) / 1e6 for r in data if "step_urad" in r), default=None)
@@ -501,6 +517,7 @@ def main():
     parser.add_argument("--timeline", type=Path, help="按事件时刻导出 CSV")
     parser.add_argument("--report", type=Path, help="导出窗口统计与保留段分位数 JSON")
     parser.add_argument("--summary-log", type=Path, help="同一次启动的串口日志或摘要帧头，近似对照耗时峰值")
+    add_yaw_limit_argument(parser)
     args = parser.parse_args()
     paths = [p.resolve() for p in (args.log, args.timeline, args.report) if p]
     if args.summary_log:
@@ -518,7 +535,7 @@ def main():
             print("硬件时标不可用，线上发帧时刻未知")
         for axis in range(3):
             analyze_axis(axis, [r for r in rows if r["axis"] == axis])
-        report = make_report(rows, bus, overwritten, summaries)
+        report = make_report(rows, bus, overwritten, summaries, args.yaw_limit_deg)
         if args.summary_log:
             report["summary_timing"] = summary_timing(rows, bus, summaries, args.summary_log)
             print("摘要帧头与分段峰值的近似对照", report["summary_timing"])
