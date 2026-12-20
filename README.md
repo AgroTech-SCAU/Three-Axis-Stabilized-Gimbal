@@ -117,6 +117,17 @@ R9 在提交本轮控制后，分 7 轮格式化同一拍的 1 Hz 周期摘要�
 
 手动模式的 RAW 目标显示 `nan`，表示没有位置目标
 
+## 达妙 USB2CAN 只读采集
+
+[独立采集工具](tools/capture_dm_usb2can.py)按本机达妙 USB2CAN 的 16 字节上行格式读取，在线使用 pyserial 和已配置的适配器，保持当前 CAN 参数，不写串口，不控制 PA15，未设置适配器的硬件静默模式
+
+```powershell
+python -B tools/capture_dm_usb2can.py build/dm-01 --port COM23 --skip 1 --seconds 7
+python -B tools/capture_dm_usb2can.py build/dm-01-replay --replay build/dm-01 --skip 1 --seconds 7
+```
+
+使用新目录，实采保存 `raw.bin` 和 `reads.json`，实采与回放都生成 `frames.csv` 和 `summary.json`，`host_read_us` 为读完包尾的主机时间，不能用作 `compare_can.py` 的帧起点时标，见[手动模式实测](执行层实测.md#达妙-usb2can-手动模式实测)
+
 ## 执行时序
 
 两台高擎在就绪阶段默认各按 20 ms 查询，台架可用 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u` 进行 10 ms 对照，进入双轴就绪时将 PITCH 和 ROLL 错开约 5 ms
