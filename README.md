@@ -128,6 +128,14 @@ python -B tools/capture_dm_usb2can.py build/dm-01-replay --replay build/dm-01 --
 
 使用新目录，实采保存 `raw.bin` 和 `reads.json`，实采与回放都生成 `frames.csv` 和 `summary.json`，`host_read_us` 为读完包尾的主机时间，不能用作 `compare_can.py` 的帧起点时标，见[手动模式实测](执行层实测.md#达妙-usb2can-手动模式实测)
 
+[YAW 速度核对](tools/analyze_dm_yaw.py)需要两段以上 R22 同参数的连续收发，自动剔除开头一秒，只用首个完整段拟合，其余段独立复核，`--ht` 可选，指向带 `evidence/yaw-integral-intervals.csv` 及原始日志的历史目录
+
+```powershell
+python -B tools/analyze_dm_yaw.py build/dm-motion --output build/dm-yaw-check --intervals 44
+```
+
+报告量程和[力矩字段变化的统计关系](执行层实测.md#r23-达妙速度与编码器反向核对)仅适用于本机记录，未写回控制器
+
 同一轮有 `trace release` 导出和达妙原始记录时，用[分方向核对工具](tools/compare_dm_usb2can.py)比对板上实际保留的帧，报告文件须为新文件
 
 ```powershell
