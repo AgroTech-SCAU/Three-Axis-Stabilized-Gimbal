@@ -128,6 +128,14 @@ python -B tools/capture_dm_usb2can.py build/dm-01-replay --replay build/dm-01 --
 
 使用新目录，实采保存 `raw.bin` 和 `reads.json`，实采与回放都生成 `frames.csv` 和 `summary.json`，`host_read_us` 为读完包尾的主机时间，不能用作 `compare_can.py` 的帧起点时标，见[手动模式实测](执行层实测.md#达妙-usb2can-手动模式实测)
 
+同一轮有 `trace release` 导出和达妙原始记录时，用[分方向核对工具](tools/compare_dm_usb2can.py)比对板上实际保留的帧，报告文件须为新文件
+
+```powershell
+python -B tools/compare_dm_usb2can.py COM10.log build/dm-01 --report matched.json
+```
+
+按帧类型、完整 ID、DLC 和有效字节分别查找唯一连续的收发序列，两组必须覆盖同一段连续原包，`in_usb_order` 的 `offset` 为 `raw.bin` 字节偏移，`board_after_us` 始终使用板载时标，取消请求另列，不能由空回包或内容匹配判断实际卸力
+
 ## 执行时序
 
 两台高擎在就绪阶段默认各按 20 ms 查询，台架可用 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u` 进行 10 ms 对照，进入双轴就绪时将 PITCH 和 ROLL 错开约 5 ms
