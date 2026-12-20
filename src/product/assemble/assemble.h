@@ -26,7 +26,7 @@ void assemble_motor_tx_note(void);
 bool assemble_motor_slot_ready(void);
 /** @brief 前台检查对侧周期请求的回包间隔，未到期时保留本次调度机会 */
 bool assemble_periodic_slot_ready(GimbalAxis axis);
-/** @brief 仅在周期 MIT 或高擎查询成功入队后调用，停止和故障路径不参与等待 */
+/** @brief 周期 MIT、达妙失能续发或高擎查询成功入队后调用，首次停止和故障处理不等待 */
 void assemble_periodic_tx_note(GimbalAxis axis);
 /** @brief 前台在高擎位置与速度上限成功入队后记录短暂回包间隔，只影响周期 MIT */
 void assemble_ht_position_tx_note(void);

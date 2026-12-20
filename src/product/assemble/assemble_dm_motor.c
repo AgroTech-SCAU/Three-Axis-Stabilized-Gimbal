@@ -495,9 +495,14 @@ static void dm_process_released(uint32_t now_ms) {
     if(s_release_command_sent && !assemble_motor_slot_ready()) return;
     uint32_t sequence = s_feedback_sequence;
     s_last_release_tx_ms = now_ms;
-    if(dm_motor_queue_disable(DM_GIMBAL_LOGICAL_ID) == MOTOR_STATUS_OK && !s_release_command_sent) {
+    if(dm_motor_queue_disable(DM_GIMBAL_LOGICAL_ID) != MOTOR_STATUS_OK) return;
+    if(!s_release_command_sent) {
         s_release_feedback_sequence = sequence;
         s_release_command_sent = true;
+    }
+    else {
+        /* 周期失能也会回包，沿用达妙到高擎的查询间隔，首批停止仍立即提交 */
+        assemble_periodic_tx_note(GIMBAL_AXIS_YAW);
     }
 }
 
