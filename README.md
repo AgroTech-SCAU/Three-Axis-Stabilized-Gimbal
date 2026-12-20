@@ -370,7 +370,10 @@ python -B tools/analyze_tilt.py capture.log --report tilt.json --timeline tilt.c
 1. 用 VS Code 打开 [robot.code-workspace](robot.code-workspace)，保留本机 HAL、CMSIS 及 CubeMX 生成文件，EIDE 目标配置见 [.eide/eide.yml](.eide/eide.yml)
 2. 切换分支或外部修改工程后，若 EIDE 提示项目文件已更改，在项目树选勾重新加载，选 Debug 或 Release，首次执行 `rebuild`，确认生成对应的 `build/Debug/robot.hex` 或 `build/Release/robot.hex`
 3. 烧录前核对当前目标有 `GIMBAL_MANUAL_BENCH` 和其余六个 R26 宏，烧录器为 OpenOCD，接口 `cmsis-dap`，目标 `stm32h7x`，确认目标板与现场防护后用 `build and flash`，查看校验结果，复位后串口应显示 `GIMBAL MANUAL BENCH`，等待 PA15
-4. 若报找不到 `entry.h`、`bus_motor/dm_motor.h` 或 `imu/imu.h`，检查编译命令是否含 `-Isrc/product/app` 和 `-Isrc/components/device`，若仍为 `-Isrc/app`、`-Isrc/device`，重新加载工程后再构建，`build/` 下的 `builder.params` 由 EIDE 生成，直接修改会被覆盖
+
+若提示找不到 `entry.h`、`bus_motor/dm_motor.h` 或 `imu/imu.h`，先检查编译命令是否含 `-Isrc/product/app` 和 `-Isrc/components/device`，出现 `-Isrc/app`、`-Isrc/device` 时，核对工程配置后在 EIDE 项目树重新加载，执行 `clean` 再 `rebuild`，确认编译命令和 R26 宏已更新
+
+`build/` 下的 `builder.params` 由 EIDE 生成，直接修改会被覆盖
 
 `flash` 只使用上一次编译的产物，切换版本或编译失败后不要直接烧录旧文件
 
