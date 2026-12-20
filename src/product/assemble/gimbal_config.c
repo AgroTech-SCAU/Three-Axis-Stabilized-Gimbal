@@ -9,8 +9,13 @@
 #error "GIMBAL_YAW_UNITY_BENCH requires the manual bench profile"
 #endif
 
-/* R20 仅对照 YAW 外环位置项，台架启动方式与两台高擎的参数独立选择 */
-#ifdef GIMBAL_YAW_KP_110_BENCH
+/* YAW 对照只选一组外环参数，不改变达妙 MIT 和高擎配置 */
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+#if !defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH) || defined(GIMBAL_YAW_UNITY_BENCH) || defined(GIMBAL_YAW_KP_110_BENCH)
+#error "GIMBAL_YAW_DAMPING_BENCH requires the manual bench profile without other yaw overrides"
+#endif
+#define YAW_POSITION_KP 2.70f
+#elif defined(GIMBAL_YAW_KP_110_BENCH)
 #if !defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH) || defined(GIMBAL_YAW_UNITY_BENCH)
 #error "GIMBAL_YAW_KP_110_BENCH requires the manual bench profile without the unity override"
 #endif
@@ -73,6 +78,10 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
             /* 旧记录中反馈速度积分与编码器位移不符，保留几何映射，停用速度扰动前馈 */
             .yaw_ff_hold_us = 20000u,
             .yaw_ff_gain = 0.0f,
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+            .yaw_rate_filter_s = 0.020f,
+            .yaw_response_rad = 0.55850536f, /* 32°，位置和阻尼合成后再做平滑压缩 */
+#endif
             .yaw_ff_lead_s = 0.10f,
             .yaw_ff_filter_s = 0.006f,
             .yaw_ff_deadband = 0.1f,
@@ -86,7 +95,11 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .protocol_limit = 12.5f,
                     /* 默认水平静止底座下位置项抵消本轴位移，台架对照保留陀螺阻尼 */
                     .kp = YAW_POSITION_KP,
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+                    .kd = 0.29f,
+#else
                     .kd = 0.03f,
+#endif
                     .deadband = 0.000745329f,
                     .error_power = 1.0f,
                     .error_reference = 0.052359878f,

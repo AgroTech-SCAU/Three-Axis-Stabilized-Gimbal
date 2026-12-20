@@ -14,6 +14,9 @@ static bool gimbal_config_valid(const GimbalControlConfig* config);
 static void gimbal_encoder_limits(const GimbalAxisConfig* config, float* lower, float* upper);
 static float gimbal_error_correction(const GimbalAxisConfig* config, float error, float rate);
 static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalControlConfig* config, uint32_t elapsed_us);
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+static float gimbal_yaw_correction(GimbalControl* state, const GimbalControlConfig* config, uint32_t sample_us);
+#endif
 
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
 
@@ -48,6 +51,9 @@ GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalContr
         state->axis[i].last_command_us = now_us;
         state->axis[i].feedback_sequence = motor[i].sequence;
     }
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+    state->yaw_rate_us = measurement->timestamp_us;
+#endif
     state->running = true;
     return GIMBAL_CONTROL_OK;
 }
@@ -85,6 +91,12 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         GimbalAxisState* axis = &state->axis[i];
         axis->error = gimbal_wrap(axis->target - angle[i]);
         axis->rate = state->kinematics.angle_rate[i];
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+        if(i == GIMBAL_AXIS_YAW) {
+            correction[i] = gimbal_yaw_correction(state, config, measurement->timestamp_us);
+            continue;
+        }
+#endif
         correction[i] = gimbal_error_correction(&config->axis[i], axis->error, axis->rate);
     }
     float (*jacobian)[GIMBAL_AXIS_COUNT] = state->kinematics.angle_jacobian;
@@ -355,6 +367,10 @@ static bool gimbal_config_valid(const GimbalControlConfig* config) {
        config->min_cos_pitch > 1.0f || !isfinite(config->min_axis_response) || config->min_axis_response <= 0.0f ||
        !isfinite(config->min_jacobian_det) || config->min_jacobian_det <= 0.0f || config->imu_max_age_us == 0u ||
        config->stall_timeout_us == 0u || !isfinite(config->yaw_ff_gain) || config->yaw_ff_gain < 0.0f ||
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+       !isfinite(config->yaw_response_rad) || config->yaw_response_rad <= 0.0f ||
+       !isfinite(config->yaw_rate_filter_s) || config->yaw_rate_filter_s < 0.0f ||
+#endif
        !isfinite(config->yaw_ff_lead_s) || config->yaw_ff_lead_s < 0.0f ||
        !isfinite(config->yaw_ff_filter_s) || config->yaw_ff_filter_s < 0.0f ||
        !isfinite(config->yaw_ff_deadband) || config->yaw_ff_deadband < 0.0f) {
@@ -391,6 +407,24 @@ static void gimbal_encoder_limits(const GimbalAxisConfig* config, float* lower, 
     *lower = fmaxf(fminf(a, b), -config->protocol_limit);
     *upper = fminf(fmaxf(a, b), config->protocol_limit);
 }
+
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+static float gimbal_yaw_correction(GimbalControl* state, const GimbalControlConfig* config, uint32_t sample_us) {
+    const GimbalAxisState* yaw = &state->axis[GIMBAL_AXIS_YAW];
+    const GimbalAxisConfig* tuning = &config->axis[GIMBAL_AXIS_YAW];
+    /* 每个新 IMU 时标只推进一次，电机重试不重复滤波，诊断仍记录原始航向角速度 */
+    if(sample_us != state->yaw_rate_us) {
+        float dt = (sample_us - state->yaw_rate_us) * 1.0e-6f;
+        float alpha = dt / (config->yaw_rate_filter_s + dt);
+        state->yaw_damping_rate += alpha * (yaw->rate - state->yaw_damping_rate);
+        state->yaw_rate_us = sample_us;
+    }
+    /* 零点附近保持比例和阻尼，大修正平滑压缩，不改关节映射、机械范围和指令步长 */
+    float correction = gimbal_error_correction(tuning, yaw->error, state->yaw_damping_rate);
+    float ratio = correction / config->yaw_response_rad;
+    return correction / sqrtf(1.0f + ratio * ratio);
+}
+#endif
 
 static float gimbal_error_correction(const GimbalAxisConfig* config, float error, float rate) {
     float e = fabsf(error) <= config->deadband ? 0.0f : error - copysignf(config->deadband, error);

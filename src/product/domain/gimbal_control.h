@@ -98,6 +98,10 @@ typedef struct {
     uint32_t stall_timeout_us;
     uint32_t fusion_max_skew_us;
     uint32_t yaw_ff_hold_us; /**< 相邻对齐观测之间可保持上次底座速率的时间，单位 us，0 表示不保持 */
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+    float yaw_response_rad;  /**< 航向修正的平滑压缩尺度，单位 rad，在关节映射之前使用 */
+    float yaw_rate_filter_s; /**< 载荷航向角速度低通时间常数，单位 s，仅作用于阻尼项 */
+#endif
     float yaw_ff_gain;
     float yaw_ff_lead_s;
     float yaw_ff_filter_s;
@@ -133,6 +137,10 @@ typedef struct {
 typedef struct {
     GimbalAxisState axis[GIMBAL_AXIS_COUNT];
     GimbalKinematics kinematics;
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+    uint32_t yaw_rate_us;   /**< 最后一次参与滤波的 IMU 样本时标 */
+    float yaw_damping_rate; /**< 本次接管以来的载荷航向角速度低通值，单位 rad/s */
+#endif
     float yaw_base_rate;
     float yaw_ff_position;
     float yaw_observed_rate;       /**< 最近一次真正对齐的三轴速度推得的底座偏航速率 */
