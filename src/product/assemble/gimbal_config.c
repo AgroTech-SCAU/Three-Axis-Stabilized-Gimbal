@@ -1,5 +1,9 @@
 #include "gimbal_config.h"
 
+/* 关节工作范围以机械中位为零，单位 rad，所有启动方式共用 */
+#define YAW_LIMIT_RAD  2.094395102f  /**< ±120° */
+#define TILT_LIMIT_RAD 1.570796327f  /**< ROLL 与 PITCH 均为 ±90° */
+
 /* 兼容 R12 的构建参数，保留手动启动约束 */
 #if defined(GIMBAL_YAW_UNITY_BENCH) && (!defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH))
 #error "GIMBAL_YAW_UNITY_BENCH requires the manual bench profile"
@@ -54,9 +58,9 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
         .raw_log_period_ms = 100u,
         .control = {
             /* 用户确认：IMU 前X/左Y/上Z；三轴正向符合右手法则，中位反馈均为0
-             * 沿用既有外Yaw(Z)-中Roll(X)-内Pitch(Y)机构模型及 +/-45度工作范围
+             * 沿用既有外Yaw(Z)-中Roll(X)-内Pitch(Y)机构模型
              * 反馈已为关节输出角，ratio=1；不重复除减速比，不将启动位置改写为零位
-             * 上电完成标定与准备保持后自动进入 RUN
+             * 普通版上电完成标定与准备保持后自动进入 RUN
              */
             .coordinates_confirmed = true,
             .coupled_tilt = false,
@@ -77,8 +81,8 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .direction = 1.0f,
                     .ratio = 1.0f,
                     .zero = 0.0f,
-                    .min_angle = -0.785398163f,
-                    .max_angle = 0.785398163f,
+                    .min_angle = -YAW_LIMIT_RAD,
+                    .max_angle = YAW_LIMIT_RAD,
                     .protocol_limit = 12.5f,
                     /* 默认水平静止底座下位置项抵消本轴位移，台架对照保留陀螺阻尼 */
                     .kp = YAW_POSITION_KP,
@@ -100,8 +104,8 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .direction = 1.0f,
                     .ratio = 1.0f,
                     .zero = 0.0f,
-                    .min_angle = -0.785398163f,
-                    .max_angle = 0.785398163f,
+                    .min_angle = -TILT_LIMIT_RAD,
+                    .max_angle = TILT_LIMIT_RAD,
                     .protocol_limit = 20.58f,
                     .kp = 1.0f,
                     .kd = 0.001f,
@@ -123,8 +127,8 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .direction = 1.0f,
                     .ratio = 1.0f,
                     .zero = 0.0f,
-                    .min_angle = -0.785398163f,
-                    .max_angle = 0.785398163f,
+                    .min_angle = -TILT_LIMIT_RAD,
+                    .max_angle = TILT_LIMIT_RAD,
                     .protocol_limit = 20.58f,
                     .kp = 1.0f,
                     .kd = 0.001f,
