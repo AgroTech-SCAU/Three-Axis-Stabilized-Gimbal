@@ -5,13 +5,20 @@
 #error "GIMBAL_YAW_UNITY_BENCH requires the manual bench profile"
 #endif
 
+#if defined(GIMBAL_HT_SPEED_314_BENCH) && !defined(GIMBAL_HT_RESPONSE_BENCH)
+#error "GIMBAL_HT_SPEED_314_BENCH requires GIMBAL_HT_RESPONSE_BENCH"
+#endif
 #ifdef GIMBAL_HT_RESPONSE_BENCH
 #if !defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH) || GIMBAL_HT_FEEDBACK_PERIOD_MS != 10u
 #error "GIMBAL_HT_RESPONSE_BENCH requires the manual 10 ms bench profile"
 #endif
-/* R15 同步调整两轴位置步长和速度指令，仅对照 ROLL 线性修正与双轴提速的组合效果 */
+/* R15 与 R16 均采用线性修正，只改变两轴共用的位置步长和速度指令上限 */
 #define HT_ROLL_ERROR_POWER 1.0f
+#ifdef GIMBAL_HT_SPEED_314_BENCH
+#define HT_CONTROL_SPEED    3.14f
+#else
 #define HT_CONTROL_SPEED    2.0f
+#endif
 #else
 #define HT_ROLL_ERROR_POWER 1.1f
 #define HT_CONTROL_SPEED    1.5f
