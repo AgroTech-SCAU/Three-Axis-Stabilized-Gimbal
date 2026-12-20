@@ -29,7 +29,7 @@
 
 `gyro_corrected` 仅扣除零偏与温漂，不混入 Mahony 比例反馈，默认 `mahony_ki` 和 `mahony_ki_z` 均为 0，姿态服务初始化时检查这一约束
 
-编码器不输入 Mahony 更新，在 `domain/gimbal_control` 中用于关节映射、机械限位、Z-X-Y Jacobian、目标生成和速度前馈，反馈速度还参与已校准后的静止学习许可
+编码器不输入 Mahony 更新，在[控制外环](../../../product/domain/gimbal_control.c)中用于关节映射、机械限位、Z-X-Y Jacobian 和目标生成，R26 关闭 YAW 速度扰动前馈，反馈速度还参与已校准后的静止学习许可
 
 六轴 IMU 没有绝对航向观测，重力反馈不能消除世界系 yaw 的长期漂移
 
@@ -82,4 +82,4 @@ gyro_mean_unbiased = gyro_mean_raw - effective_offset
 - `imu_get_angle()` 等驱动内姿态接口保留兼容，本项目控制只使用 attitude 服务输出
 - 单独复用 `imu_attitude` 时，先提供持续静止结论，再送入带有效位和时间戳的 `ImuSample`
 
-模式、命令和日志格式见工程根目录 [README](../../../README.md)
+查看[模式切换](../../../../README.md#模式切换)与[串口诊断](../../../../docs/diagnostics.md)

@@ -2,9 +2,9 @@
 
 `bus_motor` 提供统一配置、反馈和控制接口，私有参数通过 `driver_config` 传入
 
-当前云台使用 DM ID 1 与 HT ID 8/2，共用 FDCAN1
+当前云台使用达妙 YAW 1、高擎 ROLL 8 和 PITCH 2，共用 FDCAN1，型号与软件范围见[硬件与坐标](../../../../README.md#硬件与坐标)
 
-项目装配负责握手、反馈时效和目标提交，协议编码留在设备层
+[达妙装配](../../../product/assemble/assemble_dm_motor.c)和[高擎装配](../../../product/assemble/assemble_ht_motor.c)负责握手与目标提交，通过 `BusMotorPortOps` 对接 FDCAN 收发，型号换算和协议编码留在设备层
 
 | 实现 | 用途 |
 |---|---|
