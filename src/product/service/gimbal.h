@@ -158,7 +158,7 @@ extern const struct GimbalInterface {
     };
     GimbalStatus (*init)(const GimbalConfig* config);
     void (*process)(void);
-    bool (*acknowledge_fault)(void); /**< 仅安全锁存时清锁，准备与运行时返回 false */
+    bool (*acknowledge_fault)(void); /**< 仅故障锁存时清锁，手动启动版回到释放流程，再次按键才请求接管 */
     bool (*toggle_target_mode)(void); /**< 增稳与手动瞄准切换 */
     const GimbalState* (*get_state)(void);
     bool (*is_ready)(void);

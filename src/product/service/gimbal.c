@@ -319,10 +319,16 @@ bool gimbal_acknowledge_fault(void) {
     gimbal_state.fault_latched = false;
     gimbal_state.fault_reason = GIMBAL_FAULT_NONE;
     gimbal_state.fault_axis = GIMBAL_AXIS_COUNT;
-    gimbal_state.run_waiting = false;
-    gimbal_state.ready = false;
-    run_pending_mask = 0u;
-    gimbal_clear_targets();
+    if(gimbal_config.boot_mode == GIMBAL_BOOT_MANUAL) {
+        /* 复用手动退出顺序，先请求三轴释放，下一次按键才允许接管 */
+        gimbal_enter_manual();
+    }
+    else {
+        gimbal_state.run_waiting = false;
+        gimbal_state.ready = false;
+        run_pending_mask = 0u;
+        gimbal_clear_targets();
+    }
     log_info("FAULT acknowledged");
     return true;
 }
@@ -1055,7 +1061,7 @@ static void gimbal_handle_console_line(void) {
         if(gimbal_config.boot_mode == GIMBAL_BOOT_OBSERVE)
             log_info("PASSIVE BENCH; no motor enable or control targets");
         else if(gimbal_config.boot_mode == GIMBAL_BOOT_MANUAL)
-            log_info("MANUAL BENCH; press PA15 to toggle");
+            log_info("MANUAL BENCH; PA15 acknowledges fault to manual; press again to resume");
         else
             log_info("RUN auto; PA15 acknowledges fault");
     }
