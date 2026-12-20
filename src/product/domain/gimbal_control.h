@@ -1,0 +1,174 @@
+#ifndef _gimbal_control_h_
+#define _gimbal_control_h_
+
+/**
+ * @file gimbal_control.h
+ * @brief Z-X-Y 云台运动学与位置外环；不依赖设备协议或 HAL
+ * @details IMU 提供载荷姿态，编码器用于关节映射、限位、Jacobian 和速度前馈
+ */
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// ! ========================= 接 口 变 量 / Typedef 声 明 ========================= ! //
+
+/** @brief 机械串联顺序：外偏航、中横滚、内俯仰 */
+typedef enum {
+    GIMBAL_AXIS_YAW = 0,
+    GIMBAL_AXIS_ROLL,
+    GIMBAL_AXIS_PITCH,
+    GIMBAL_AXIS_COUNT,
+} GimbalAxis;
+
+typedef enum {
+    GIMBAL_CONTROL_OK = 0,
+    GIMBAL_CONTROL_INVALID_PARAM,
+    GIMBAL_CONTROL_UNCONFIRMED,
+    GIMBAL_CONTROL_IMU_INVALID,
+    GIMBAL_CONTROL_MOTOR_INVALID,
+    GIMBAL_CONTROL_LIMIT,
+    GIMBAL_CONTROL_SINGULAR,
+    GIMBAL_CONTROL_STALLED,
+} GimbalControlStatus;
+
+/** @brief 前左上机体系下的姿态；角度 rad，物理角速度 rad/s */
+typedef struct {
+    float roll;
+    float pitch;
+    float yaw;
+    float gyro[3];
+    uint32_t timestamp_us;
+    uint32_t acc_timestamp_us;
+    uint32_t sequence;
+    bool valid;
+} GimbalMeasurement;
+
+/** @brief 原驱动反馈，不在驱动中改变方向、零位或单位 */
+typedef struct {
+    float position;
+    float velocity;
+    uint32_t age_ms;
+    bool ready;
+    bool velocity_valid;
+    bool target_cancelled;   /**< 上一位置提交已明确取消，不能作为下一步的起点 */
+    uint32_t rx_timestamp_us; /**< 状态反馈在 MCU 的接收时刻，与 IMU 共用微秒时钟，可回绕 */
+    uint32_t sequence;        /**< 每轴每收到一帧新的状态反馈递增，0 是有效序号 */
+} GimbalMotorFeedback;
+
+/** @brief 输出编码器单位的位置目标，通过既有驱动接口提交 */
+typedef struct {
+    float position;
+    float speed;
+    uint32_t timeout_ms;
+    bool updated;
+} GimbalMotorCommand;
+
+typedef struct {
+    float direction; /**< +1 或 -1；正关节角按前左上右手定则 */
+    float ratio;     /**< 关节 rad / 驱动反馈 rad；反馈已是输出轴时为 1 */
+    float zero;      /**< 可重复机械中位对应的原始编码器读数 */
+    float min_angle;
+    float max_angle;
+    float protocol_limit;
+    float kp;
+    float kd;
+    float deadband;
+    float error_power;
+    float error_reference;
+    float max_correction;
+    float max_speed;
+    float command_speed;
+    float goal_filter_s;
+    uint32_t period_us;
+    uint32_t feedback_jitter_us; /**< 由新反馈定相时允许的提前量，重试仍等满周期，0 表示固定最小间隔 */
+    uint32_t max_step_us;       /**< 滤波和位置增量的最大计算间隔，单位 us */
+    uint32_t step_period_us;    /**< 位置增量额外限制为一个标称周期，单位 us，0 表示沿用 max_step_us */
+    uint32_t feedback_max_age_ms;
+    uint32_t command_timeout_ms;
+} GimbalAxisConfig;
+
+typedef struct {
+    GimbalAxisConfig axis[GIMBAL_AXIS_COUNT];
+    bool coordinates_confirmed;
+    bool coupled_tilt;
+    float min_cos_pitch;
+    float min_axis_response;
+    float min_jacobian_det;
+    uint32_t imu_max_age_us;
+    uint32_t stall_timeout_us;
+    uint32_t fusion_max_skew_us;
+    uint32_t yaw_ff_hold_us; /**< 相邻对齐观测之间可保持上次底座速率的时间，单位 us，0 表示不保持 */
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+    float yaw_response_rad;  /**< 航向修正的平滑压缩尺度，单位 rad，在关节映射之前使用 */
+    float yaw_rate_filter_s; /**< 载荷航向角速度低通时间常数，单位 s，仅作用于阻尼项 */
+#endif
+    float yaw_ff_gain;
+    float yaw_ff_lead_s;
+    float yaw_ff_filter_s;
+    float yaw_ff_deadband;
+} GimbalControlConfig;
+
+typedef struct {
+    float joint[GIMBAL_AXIS_COUNT];
+    float body_jacobian[3][GIMBAL_AXIS_COUNT]; /**< 行 x/y/z，列 yaw/roll/pitch */
+    float angle_jacobian[GIMBAL_AXIS_COUNT][GIMBAL_AXIS_COUNT];
+    float angle_rate[GIMBAL_AXIS_COUNT];
+    float base_rate[3]; /**< 扣除关节运动后，表达于载荷机体系的底座角速度 */
+    bool velocities_valid; /**< 全部参与运算的电机速度有效且未超龄 */
+    bool velocity_aligned; /**< 本次各轴速度与 IMU 的时差均满足融合条件 */
+} GimbalKinematics;
+
+typedef struct {
+    float target;
+    float command;
+    float command_base; /**< 当前提交前的限速起点，连续取消时沿用同一起点 */
+    float filtered_goal;
+    bool rate_limited; /**< 本轮滤波目标与上次提交位置之差超过可用步长 */
+    float error;
+    float rate;
+    uint32_t last_tick_us;      /**< 上一次按本轴周期检查到新 IMU 的时刻，用于识别调度停滞 */
+    uint32_t tick_sequence;     /**< 上述调度检查使用的 IMU 序号 */
+    uint32_t last_us;           /**< 上次生成并尝试提交目标的时刻，限制提交频率 */
+    uint32_t sequence;          /**< 上次生成目标使用的 IMU 序号 */
+    uint32_t last_command_us;   /**< 上次采纳目标的时刻，决定下一目标的滤波与限速步长 */
+    uint32_t feedback_sequence; /**< 上次采纳的本轴状态反馈，提交被拒绝时由 service 恢复 */
+} GimbalAxisState;
+
+typedef struct {
+    GimbalAxisState axis[GIMBAL_AXIS_COUNT];
+    GimbalKinematics kinematics;
+#ifdef GIMBAL_YAW_DAMPING_BENCH
+    uint32_t yaw_rate_us;   /**< 最后一次参与滤波的 IMU 样本时标 */
+    float yaw_damping_rate; /**< 本次接管以来的载荷航向角速度低通值，单位 rad/s */
+#endif
+    float yaw_base_rate;
+    float yaw_ff_position;
+    float yaw_observed_rate;       /**< 最近一次真正对齐的三轴速度推得的底座偏航速率 */
+    uint32_t yaw_observation_us;   /**< 对应的 IMU 样本时刻，与电机反馈使用同一时钟 */
+    bool yaw_observation_valid;
+    bool running;
+} GimbalControl;
+
+// ! ========================= 接 口 函 数 声 明 ========================= ! //
+
+/** @brief 检查配置、数据时效、机械限位和当前姿态可控性 */
+GimbalControlStatus gimbal_control_check(const GimbalControlConfig* config,
+                                         const GimbalMeasurement* measurement, const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us);
+
+/** @brief 仅捕获本次保持目标，不改变机械零位或 IMU 标定 */
+GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalControlConfig* config,
+                                         const GimbalMeasurement* measurement, const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us);
+
+/** @brief 每轮检查故障，每轴到期且有新 IMU 才生成目标，横滚与俯仰另须本轴新反馈
+ *  @details 拒绝时由调用方恢复该轴 command、filtered_goal、last_command_us 和 feedback_sequence
+ *           保留尝试时刻 last_us 与对应 IMU sequence，以原周期重试 */
+GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalControlConfig* config,
+                                          const GimbalMeasurement* measurement, const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT],
+                                          uint32_t now_us, GimbalMotorCommand command[GIMBAL_AXIS_COUNT]);
+
+void gimbal_control_stop(GimbalControl* state);
+bool gimbal_control_kinematics(const GimbalControlConfig* config, const GimbalMeasurement* measurement,
+                               const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us, GimbalKinematics* result);
+const char* gimbal_control_status_str(GimbalControlStatus status);
+
+#endif

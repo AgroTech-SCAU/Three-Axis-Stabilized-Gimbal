@@ -16,7 +16,7 @@
  * @param data 数据缓冲区，函数返回后可以立即复用
  * @param len 数据长度，单位 byte
  * @return 整段入队成功时为 true
- * @details 由中断发送，入队后可复用缓冲
+ * @details 主循环和中断均可调用，整段按预留顺序发送，复制期间保留调用前的中断屏蔽状态
  */
 bool uart1_write_it(const char* data, uint32_t len);
 

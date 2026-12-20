@@ -25,14 +25,29 @@ static void stm32_bmi088_exti_callback(uint16_t gpio_pin, void* user);
 
 // ! ========================= 变 量 声 明 ========================= ! //
 
+static volatile uint32_t s_dma_irq_peak_cycles;
+static volatile uint32_t s_irq_mask_peak_cycles;
+static uint32_t s_critical_depth;
+static uint32_t s_critical_start;
+
 static uint32_t bmi088_critical_enter(void) {
     uint32_t key = __get_PRIMASK();
     __disable_irq();
+    if(s_critical_depth++ == 0u) {
+        s_critical_start = DWT->CYCCNT;
+    }
     __DMB();
     return key;
 }
 static void bmi088_critical_exit(uint32_t key) {
     __DMB();
+    if(--s_critical_depth == 0u) {
+        uint32_t elapsed = DWT->CYCCNT - s_critical_start;
+        dwt_peak_note(DWT_IMU_MASK, elapsed);
+        if(elapsed > s_irq_mask_peak_cycles) {
+            s_irq_mask_peak_cycles = elapsed;
+        }
+    }
     __set_PRIMASK(key);
 }
 
@@ -76,7 +91,21 @@ void stm32_bmi088_register_callbacks(void) {
 }
 
 void stm32_bmi088_spi_txrx_complete_callback(SPI_HandleTypeDef* hspi) {
+    uint32_t start = DWT->CYCCNT;
     bmi088_spi_txrx_cplt_callback(hspi);
+    uint32_t elapsed = DWT->CYCCNT - start;
+    dwt_peak_note(DWT_IMU_DMA, elapsed);
+    if(elapsed > s_dma_irq_peak_cycles) {
+        s_dma_irq_peak_cycles = elapsed;
+    }
+}
+
+uint32_t stm32_bmi088_dma_irq_peak_us(void) {
+    return dwt_cycles_to_us_ceil(s_dma_irq_peak_cycles);
+}
+
+uint32_t stm32_bmi088_irq_mask_peak_us(void) {
+    return dwt_cycles_to_us_ceil(s_irq_mask_peak_cycles);
 }
 
 void stm32_bmi088_spi_error_callback(SPI_HandleTypeDef* hspi) {

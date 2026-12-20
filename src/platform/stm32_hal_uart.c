@@ -17,6 +17,8 @@
 
 typedef struct {
     uint8_t buffer[UART1_TX_QUEUE_SIZE];
+    volatile uint16_t reserved_head;
+    volatile uint16_t active_writers;
     volatile uint16_t head;
     volatile uint16_t tail;
     volatile uint16_t active_len;
@@ -43,6 +45,7 @@ static void uart_rx_push(uint8_t byte);
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
 
 bool uart1_write_it(const char* data, uint32_t len) {
+    uint16_t start;
     uint16_t used;
     uint16_t first_len;
     uint32_t primask;
@@ -53,7 +56,8 @@ bool uart1_write_it(const char* data, uint32_t len) {
 
     primask = __get_PRIMASK();
     __disable_irq();
-    used = (uint16_t)((s_uart1_tx.head + UART1_TX_QUEUE_SIZE - s_uart1_tx.tail) %
+    start = s_uart1_tx.reserved_head;
+    used = (uint16_t)((start + UART1_TX_QUEUE_SIZE - s_uart1_tx.tail) %
                       UART1_TX_QUEUE_SIZE);
     if(len > UART1_TX_QUEUE_SIZE - 1u - used) {
         if(primask == 0u) {
@@ -63,15 +67,25 @@ bool uart1_write_it(const char* data, uint32_t len) {
         return false;
     }
 
-    first_len = (uint16_t)(UART1_TX_QUEUE_SIZE - s_uart1_tx.head);
+    s_uart1_tx.reserved_head = (uint16_t)((start + len) % UART1_TX_QUEUE_SIZE);
+    ++s_uart1_tx.active_writers;
+    if(primask == 0u) {
+        __enable_irq();
+    }
+
+    first_len = (uint16_t)(UART1_TX_QUEUE_SIZE - start);
     if(first_len > len) {
         first_len = (uint16_t)len;
     }
-    memcpy(&s_uart1_tx.buffer[s_uart1_tx.head], data, first_len);
+    memcpy(&s_uart1_tx.buffer[start], data, first_len);
     if(first_len < len) {
         memcpy(s_uart1_tx.buffer, &data[first_len], len - first_len);
     }
-    s_uart1_tx.head = (uint16_t)((s_uart1_tx.head + len) % UART1_TX_QUEUE_SIZE);
+    /* 抢占写入者可以先完成复制，全部在途写入完成后按预留顺序一并交给发送中断 */
+    __disable_irq();
+    if(--s_uart1_tx.active_writers == 0u) {
+        s_uart1_tx.head = s_uart1_tx.reserved_head;
+    }
     if(primask == 0u) {
         __enable_irq();
     }

@@ -44,6 +44,19 @@ typedef enum {
 } BspCanStatus;
 #undef X
 
+typedef struct {
+    uint32_t buffer;
+    uint32_t generation;
+    uint32_t recovery_count;
+} BspCanTxReceipt;
+
+typedef enum {
+    BSP_CAN_TX_UNKNOWN,
+    BSP_CAN_TX_PENDING,
+    BSP_CAN_TX_TRANSMITTED,
+    BSP_CAN_TX_CANCELLED,
+} BspCanTxState;
+
 /**
  * @brief CAN 运行时健康快照
  * @details 用于区分“发送 API 失败”和“总线错误/Bus-Off”，并观察共享总线恢复次数
@@ -84,12 +97,14 @@ typedef struct {
  * @brief CAN 接收回调函数类型
  * @param hcan 触发回调的 CAN 句柄
  * @param header 接收帧头
- * @param data 接收数据区，固定为 8 字节缓冲区
+ * @param data 接收数据区，按帧头 DLC 读取
+ * @param rx_us 从 FIFO 取出后、分发前的 DWT 微秒时刻
  * @param user 注册时绑定的用户指针
  */
 typedef void (*STM32HalCanRxCallback)(FDCAN_HandleTypeDef* hcan,
     const FDCAN_RxHeaderTypeDef* header,
     const uint8_t data[64],
+    uint32_t rx_us,
     void* user);
 
 // ! ========================= 接 口 函 数 声 明 ========================= ! //
@@ -118,6 +133,10 @@ BspCanStatus can_start(FDCAN_HandleTypeDef* hcan);
 BspCanStatus can_send(FDCAN_HandleTypeDef* hcan, uint32_t id, const uint8_t* data, uint8_t len);
 BspCanStatus can_send_classic(FDCAN_HandleTypeDef* hcan, uint32_t id, const uint8_t* data, uint8_t len);
 BspCanStatus can_send_fd(FDCAN_HandleTypeDef* hcan, uint32_t id, const uint8_t* data, uint8_t len);
+/** @brief 单一前台发送者在成功入队后、下一次发送前读取请求凭据，所有发送须经本模块 */
+BspCanTxReceipt can_last_tx_receipt(FDCAN_HandleTypeDef* hcan);
+/** @brief 前台非阻塞核对同一控制器的请求，槽位复用或总线恢复后返回未知，发送成功不代表设备已执行 */
+BspCanTxState can_tx_state(FDCAN_HandleTypeDef* hcan, BspCanTxReceipt receipt);
 
 /**
  * @brief 注册指定 CAN 句柄的接收回调函数
@@ -160,6 +179,9 @@ bool can_tx_ready(FDCAN_HandleTypeDef* hcan);
  * @brief 获取指定 CAN 总线累计恢复次数
  */
 uint32_t can_get_recovery_count(FDCAN_HandleTypeDef* hcan);
+
+/** @brief 上电以来 CAN1 FIFO0 单次接收回调的最大耗时，含读取、分发及期间的抢占，单位 us 向上取整，尚无样本时为 0 */
+uint32_t can1_rx_irq_peak_us(void);
 
 
 /**

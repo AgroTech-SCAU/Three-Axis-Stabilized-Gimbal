@@ -1,5 +1,8 @@
 #include "stm32_hal_can.h"
 
+#include "stm32_hal_dwt.h"
+#include "stm32_hal_can_trace.h"
+
 #include <stddef.h>
 #include <string.h>
 
@@ -36,10 +39,12 @@ typedef struct {
  * @brief CAN 接收回调槽位表
  */
 static CanRxCallbackSlot s_rx_slots[CAN_RX_CALLBACK_SLOT_NUM];
+static volatile uint32_t s_can1_rx_irq_peak_cycles;
 
 typedef struct {
     FDCAN_HandleTypeDef* hcan;
     BspCanStatus last_tx_status;
+    uint32_t tx_generation[32]; /**< TXBTO 和 TXBCF 随槽位复用被覆盖 */
     uint32_t total_tx_failures;
     uint32_t consecutive_tx_failures;
     uint32_t recovery_count;
@@ -92,7 +97,7 @@ static BspCanStatus can_config_global_filter(FDCAN_HandleTypeDef* hcan);
  * @param header 接收帧头
  * @param data 接收数据
  */
-static void can_dispatch_rx(FDCAN_HandleTypeDef* hcan, const FDCAN_RxHeaderTypeDef* header, const uint8_t data[64]);
+static void can_dispatch_rx(FDCAN_HandleTypeDef* hcan, const FDCAN_RxHeaderTypeDef* header, const uint8_t data[64], uint32_t rx_us);
 /**
  * @brief 使能 CAN 收发器
  * @param hcan CAN 句柄
@@ -160,6 +165,7 @@ BspCanStatus can_start(FDCAN_HandleTypeDef* hcan) {
         hcan->Init.AutoRetransmission = DISABLE;
         SET_BIT(hcan->Instance->CCCR, FDCAN_CCCR_CCE);
         SET_BIT(hcan->Instance->CCCR, FDCAN_CCCR_DAR);
+        can1_trace_init();
     }
 
     {
@@ -280,13 +286,40 @@ static BspCanStatus can_send_with_format(FDCAN_HandleTypeDef* hcan,
         return STM32_HAL_CAN_TX_MAILBOX_TIMEOUT;
     }
 
-    if(HAL_FDCAN_AddMessageToTxFifoQ(hcan, &tx_header, (uint8_t*)data) != HAL_OK) {
+    HAL_StatusTypeDef result = hcan == &hfdcan1 && fd_format == FDCAN_CLASSIC_CAN
+                                   ? can1_trace_submit(&tx_header, data, len)
+                                   : HAL_FDCAN_AddMessageToTxFifoQ(hcan, &tx_header, (uint8_t*)data);
+    if(result != HAL_OK) {
         can_record_tx_result(hcan, STM32_HAL_CAN_TX_FAILED);
         return STM32_HAL_CAN_TX_FAILED;
     }
 
+    uint32_t bit = HAL_FDCAN_GetLatestTxFifoQRequestBuffer(hcan);
+    if(bit) ++runtime->tx_generation[__builtin_ctz(bit)];
     can_record_tx_result(hcan, STM32_HAL_CAN_OK);
     return STM32_HAL_CAN_OK;
+}
+
+BspCanTxReceipt can_last_tx_receipt(FDCAN_HandleTypeDef* hcan) {
+    CanRuntimeState* runtime = can_runtime_state(hcan);
+    if(!runtime || runtime->last_tx_status != STM32_HAL_CAN_OK) return (BspCanTxReceipt){0};
+    uint32_t bit = HAL_FDCAN_GetLatestTxFifoQRequestBuffer(hcan);
+    if(!bit) return (BspCanTxReceipt){0};
+    return (BspCanTxReceipt){
+        .buffer = bit, .generation = runtime->tx_generation[__builtin_ctz(bit)],
+        .recovery_count = runtime->recovery_count,
+    };
+}
+
+BspCanTxState can_tx_state(FDCAN_HandleTypeDef* hcan, BspCanTxReceipt receipt) {
+    CanRuntimeState* runtime = can_runtime_state(hcan);
+    uint32_t bit = receipt.buffer;
+    if(!bit || !runtime || runtime->recovery_in_progress || runtime->recovery_count != receipt.recovery_count ||
+       runtime->tx_generation[__builtin_ctz(bit)] != receipt.generation) return BSP_CAN_TX_UNKNOWN;
+    if(hcan->Instance->TXBRP & bit) return BSP_CAN_TX_PENDING;
+    if(hcan->Instance->TXBTO & bit) return BSP_CAN_TX_TRANSMITTED;
+    if(hcan->Instance->TXBCF & bit) return BSP_CAN_TX_CANCELLED;
+    return BSP_CAN_TX_UNKNOWN;
 }
 
 /**
@@ -467,6 +500,10 @@ uint32_t can_get_recovery_count(FDCAN_HandleTypeDef* hcan) {
     return runtime == NULL ? 0u : runtime->recovery_count;
 }
 
+uint32_t can1_rx_irq_peak_us(void) {
+    return dwt_cycles_to_us_ceil(s_can1_rx_irq_peak_cycles);
+}
+
 // ! ========================= 私 有 函 数 实 现 ========================= ! //
 
 /**
@@ -498,14 +535,21 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef* hfdcan, uint32_t rx_fifo0_it
         return;
     }
 
+    uint32_t start = DWT->CYCCNT;
     while(HAL_FDCAN_GetRxFifoFillLevel(hfdcan, FDCAN_RX_FIFO0) > 0u && frame_count < CAN_RX_MAX_FRAMES_PER_IRQ) {
         memset(rx_data, 0, sizeof(rx_data));
         if(HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK) {
-            return;
+            break;
         }
+        uint32_t rx_us = dwt_get_us();
         can_note_rx_activity(hfdcan);
-        can_dispatch_rx(hfdcan, &rx_header, rx_data);
+        can_dispatch_rx(hfdcan, &rx_header, rx_data, rx_us);
         ++frame_count;
+    }
+    uint32_t elapsed = DWT->CYCCNT - start;
+    if(hfdcan == &hfdcan1) dwt_peak_note(DWT_CAN_RX, elapsed);
+    if(hfdcan == &hfdcan1 && elapsed > s_can1_rx_irq_peak_cycles) {
+        s_can1_rx_irq_peak_cycles = elapsed;
     }
 }
 
@@ -585,12 +629,12 @@ static BspCanStatus can_config_global_filter(FDCAN_HandleTypeDef* hcan) {
  * @param header 接收帧头
  * @param data 接收数据
  */
-static void can_dispatch_rx(FDCAN_HandleTypeDef* hcan, const FDCAN_RxHeaderTypeDef* header, const uint8_t data[64]) {
+static void can_dispatch_rx(FDCAN_HandleTypeDef* hcan, const FDCAN_RxHeaderTypeDef* header, const uint8_t data[64], uint32_t rx_us) {
     uint8_t i;
 
     for(i = 0u; i < CAN_RX_CALLBACK_SLOT_NUM; ++i) {
         if(s_rx_slots[i].hcan == hcan && s_rx_slots[i].callback != NULL) {
-            s_rx_slots[i].callback(hcan, header, data, s_rx_slots[i].user);
+            s_rx_slots[i].callback(hcan, header, data, rx_us, s_rx_slots[i].user);
         }
     }
 }
@@ -735,6 +779,7 @@ static BspCanStatus can_begin_busoff_recovery(FDCAN_HandleTypeDef* hcan,
 
     /* Drop stale motor commands before the controller is allowed back online */
     can_abort_pending_tx(hcan);
+    if(hcan == &hfdcan1) can1_trace_invalidate();
     can_snapshot_recovery_cause(runtime, health, now_ms, true);
 
     /*
@@ -760,6 +805,7 @@ static BspCanStatus can_begin_tx_quiet_recovery(FDCAN_HandleTypeDef* hcan,
      * from monopolising all TX slots while the physical bus is unhealthy
      */
     can_abort_pending_tx(hcan);
+    if(hcan == &hfdcan1) can1_trace_invalidate();
     can_snapshot_recovery_cause(runtime, health, now_ms, false);
     return STM32_HAL_CAN_OK;
 }
