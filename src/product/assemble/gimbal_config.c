@@ -5,6 +5,16 @@
 #error "GIMBAL_YAW_UNITY_BENCH requires the manual bench profile"
 #endif
 
+/* R20 仅对照 YAW 外环位置项，台架启动方式与两台高擎的参数独立选择 */
+#ifdef GIMBAL_YAW_KP_110_BENCH
+#if !defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH) || defined(GIMBAL_YAW_UNITY_BENCH)
+#error "GIMBAL_YAW_KP_110_BENCH requires the manual bench profile without the unity override"
+#endif
+#define YAW_POSITION_KP 1.10f
+#else
+#define YAW_POSITION_KP 1.0f
+#endif
+
 #if defined(GIMBAL_HT_SPEED_314_BENCH) && !defined(GIMBAL_HT_RESPONSE_BENCH)
 #error "GIMBAL_HT_SPEED_314_BENCH requires GIMBAL_HT_RESPONSE_BENCH"
 #endif
@@ -70,8 +80,8 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .min_angle = -0.785398163f,
                     .max_angle = 0.785398163f,
                     .protocol_limit = 12.5f,
-                    /* 水平静止底座下，位置项抵消本轴位移，保留陀螺阻尼 */
-                    .kp = 1.0f,
+                    /* 默认水平静止底座下位置项抵消本轴位移，台架对照保留陀螺阻尼 */
+                    .kp = YAW_POSITION_KP,
                     .kd = 0.03f,
                     .deadband = 0.000745329f,
                     .error_power = 1.0f,

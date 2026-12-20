@@ -15,9 +15,10 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 | `GIMBAL_MANUAL_BENCH` 加 `GIMBAL_YAW_UNITY_BENCH` | 兼容 R12 手动构建，旧宏仍要求手动启动，当前不再切换增益，R12 实测同时使用 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u` |
 | `GIMBAL_MANUAL_BENCH` 加 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u` 和 `GIMBAL_HT_RESPONSE_BENCH` | R15 手动启动，按 PA15 接管，两台高擎每拍最多推进 0.020 rad，准备保持速度和机械限位均不变，组合对照不能分离两项改动的贡献 |
 | R15 三项宏再加 `GIMBAL_HT_SPEED_314_BENCH` | R16 手动启动，保留 ROLL 指数 1.0 和 YAW 外环 Kp 1，两台高擎的 `max_speed` 与 `command_speed` 同步为 3.14 rad/s，10 ms 最多推进 0.0314 rad |
+| R16 四项宏再加 `GIMBAL_YAW_KP_110_BENCH` | [R20 离线对照](执行层实测.md#r20-yaw-外环响应对照)，仅 YAW 外环 Kp 从 1.0 改为 1.10，不允许与自动、只读或旧单位增益宏并用，未经实机验证 |
 | `GIMBAL_PASSIVE_BENCH` | PA15 接管无效，发送端仅放行达妙失能、高擎停止和查询 |
 
-两种台架构建使用台架已切入的达妙 MIT 模式，均会发送 CAN 帧，不能用来被动监听另一台主控
+手动启动和只读台架构建使用台架已切入的达妙 MIT 模式，均会发送 CAN 帧，不能用来被动监听另一台主控
 
 1. 上电放稳，等待 IMU 标定和电机反馈就绪
 2. 自动捕获当前姿态进入增稳，蓝灯常亮
