@@ -23,6 +23,13 @@ targets:
         - USE_PWR_LDO_SUPPLY
         - USE_HAL_DRIVER
         - STM32H723xx
+        - GIMBAL_MANUAL_BENCH
+        - GIMBAL_HT_FEEDBACK_PERIOD_MS=10u
+        - GIMBAL_HT_RESPONSE_BENCH
+        - GIMBAL_HT_SPEED_314_BENCH
+        - GIMBAL_YAW_DAMPING_BENCH
+        - GIMBAL_YAW_STIFFNESS_BENCH
+        - GIMBAL_ROLL_DAMPING_BENCH
       incList:
         - Core/Inc
         - Drivers/STM32H7xx_HAL_Driver/Inc
@@ -108,6 +115,13 @@ targets:
         - USE_PWR_LDO_SUPPLY
         - USE_HAL_DRIVER
         - STM32H723xx
+        - GIMBAL_MANUAL_BENCH
+        - GIMBAL_HT_FEEDBACK_PERIOD_MS=10u
+        - GIMBAL_HT_RESPONSE_BENCH
+        - GIMBAL_HT_SPEED_314_BENCH
+        - GIMBAL_YAW_DAMPING_BENCH
+        - GIMBAL_YAW_STIFFNESS_BENCH
+        - GIMBAL_ROLL_DAMPING_BENCH
       incList:
         - Core/Inc
         - Drivers/STM32H7xx_HAL_Driver/Inc
@@ -176,4 +190,9 @@ targets:
         otherCmds: ""
         proType: 1
         speed: 8000
-    uploader: JLink
+      OpenOCD:
+        baseAddr: "0x08000000"
+        bin: ""
+        interface: cmsis-dap
+        target: stm32h7x
+    uploader: OpenOCD

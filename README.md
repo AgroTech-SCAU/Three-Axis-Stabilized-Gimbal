@@ -8,7 +8,7 @@ STM32H723 三轴增稳云台，达妙与高擎共用 FDCAN1
 
 **实测进展** R25 的 YAW 跟随更稳，R26 保留 YAW 和 PITCH，现场反馈 ROLL 跟随快、无明显就位超调，两次接管均记录到退出，未独立测量底座停止时标与实际卸力
 
-普通构建上电会自动接管，下文描述既有行为，禁止手推平台、手持底座重现或用手制动，异常时从安全位置切断动力，绿灯和复位均不能代替动力隔离
+**EIDE 的 Debug 和 Release 均为 R26 手动启动**，标定完成后等 PA15 接管，只有去掉全部台架宏的普通版会在标定后自动接管，禁止手推平台、手持底座重现或用手制动，异常时从安全位置切断动力，绿灯和复位均不能代替动力隔离
 
 | 构建配置 | 启动与接管行为 |
 |---|---|
@@ -151,13 +151,13 @@ python -B tools/compare_dm_usb2can.py COM10.log build/dm-01 --report matched.jso
 
 ## 执行时序
 
-两台高擎在就绪阶段默认各按 20 ms 查询，台架可用 `GIMBAL_HT_FEEDBACK_PERIOD_MS=10u` 进行 10 ms 对照，进入双轴就绪时将 PITCH 和 ROLL 错开约 5 ms
+两台高擎在就绪阶段按配置查询，EIDE 的 R26 为 10 ms，未定义 `GIMBAL_HT_FEEDBACK_PERIOD_MS` 时为 20 ms，进入双轴就绪时将 PITCH 和 ROLL 错开约 5 ms
 
 - [查询调度](src/product/domain/ht_query_schedule.c) 每轮最多选一个请求，正常到期优先，两轴同时逾期先服务等待更久的一轴
 - 仅在发送队列满且确认未入队时等待至少 1 ms 补试一次，补试成功后从本轴成功时刻重新计时，另一轴排期不变，实际相位差可随补试改变
 - 已入队但没有回包时不补发，补试再次被拒后等下一正常时隙，释放、总线恢复和退出双轴就绪均清除旧补试
 
-两台高擎的外环名义周期均为 10 ms，新 IMU 样本和本轴新编码器反馈到齐才推进位置修正，默认 20 ms 查询时保留 10 ms 最小间隔
+两台高擎的外环名义周期均为 10 ms，新 IMU 样本和本轴新编码器反馈到齐才推进位置修正，按 20 ms 查询时保留 10 ms 最小间隔
 
 10 ms 查询对照版首次跟随各轴接管后的第一帧，限速从接管时刻起算，上次提交成功时允许下一次新反馈提前最多 1 ms，提交失败时仍等满 10 ms 再试，避免旧反馈被重复采用
 
@@ -367,7 +367,12 @@ python -B tools/analyze_tilt.py capture.log --report tilt.json --timeline tilt.c
 
 ## 构建
 
-EIDE 工程从 `src/` 收集源码，首次切换到本分支后重新构建，保留本地 HAL、CMSIS 及 CubeMX 生成文件
+1. 用 VS Code 打开 [robot.code-workspace](robot.code-workspace)，保留本机 HAL、CMSIS 及 CubeMX 生成文件，EIDE 目标配置见 [.eide/eide.yml](.eide/eide.yml)
+2. 切换分支或外部修改工程后，若 EIDE 提示项目文件已更改，在项目树选勾重新加载，选 Debug 或 Release，首次执行 `rebuild`，确认生成对应的 `build/Debug/robot.hex` 或 `build/Release/robot.hex`
+3. 烧录前核对当前目标有 `GIMBAL_MANUAL_BENCH` 和其余六个 R26 宏，烧录器为 OpenOCD，接口 `cmsis-dap`，目标 `stm32h7x`，确认目标板与现场防护后用 `build and flash`，查看校验结果，复位后串口应显示 `GIMBAL MANUAL BENCH`，等待 PA15
+4. 若报找不到 `entry.h`、`bus_motor/dm_motor.h` 或 `imu/imu.h`，检查编译命令是否含 `-Isrc/product/app` 和 `-Isrc/components/device`，若仍为 `-Isrc/app`、`-Isrc/device`，重新加载工程后再构建，`build/` 下的 `builder.params` 由 EIDE 生成，直接修改会被覆盖
+
+`flash` 只使用上一次编译的产物，切换版本或编译失败后不要直接烧录旧文件
 
 本次构建使用的 `Core/Src/fdcan.c` 中 FDCAN1 的 `TxEventsNbr` 为 8，重新生成后需核对这一项，若为 0 则 `trace ht` 仍记录软件事件，但没有硬件发帧时标
 
