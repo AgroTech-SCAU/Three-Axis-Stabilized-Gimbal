@@ -41,6 +41,25 @@ def save(fig, name, note):
 
 def simulation(root, timeline):
     cfg = json.loads((root/"summary.json").read_text(encoding="utf-8"))
+    if cfg.get("small"):
+        fig, (ax,) = layout("ROLL  1° 定位   /   迟滞与延迟仿真",
+                            "MPC 正向算例     ·     1 个刚性模型和 9 个附加二阶环节，叠加位置迟滞、指令和陀螺延迟", 1)
+        cases = {}
+        for row in timeline:
+            if row["mode"] != "B" or int(row["angle_deg"]) != 1:
+                continue
+            key = tuple(row[k] for k in ("plant", "delay_ms", "play_deg", "gyro_delay_ms"))
+            cases.setdefault(key, []).append(float(row["roll_deg"]))
+        curves = np.array(list(cases.values()))
+        t = np.arange(curves.shape[1])*cfg["period_s"]
+        ax.axhspan(.8, 1.2, color=GREEN, alpha=.09, label="±0.2° 误差带")
+        ax.fill_between(t, curves.min(axis=0), curves.max(axis=0), alpha=.22, color=BLUE, label="最小值至最大值")
+        ax.plot(t, np.median(curves, axis=0), color=BLUE, lw=2.4, label="中位数")
+        ax.axhline(1, color=GREEN, lw=1, ls="--")
+        ax.set(xlim=(0, t[-1]), xlabel="时间 (s)", ylabel="模拟载荷横滚角 (°)")
+        ax.legend(loc="lower right", frameon=False)
+        save(fig, root/"small.png", f"图中共 {len(curves)} 个正向算例     ·     假设的迟滞和附加环节只用于灵敏度分析")
+        return
     if cfg.get("sensitivity"):
         fig, (ax,) = layout("ROLL  5° 定位   /   附加二阶响应的仿真",
                             "仅 MPC     ·     2.9、3.3、3.8 Hz 各取三组极点半径，分别附加 0 或 10 ms 指令延迟", 1)

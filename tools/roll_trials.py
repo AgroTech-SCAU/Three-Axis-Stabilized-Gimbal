@@ -169,6 +169,11 @@ def trial(path, text, stop_us=None):
     else:
         start = None
     result = metrics(ts-(start or 0.), e, meta["direction"])
+    # 1° 目标在触发时就可能位于原 ±1° 带内，另报同口径的窄带时间
+    if meta["direction"]:
+        tight = metrics(ts, e, meta["direction"], band=.2)
+        stat.update(tight_ms=tight["settle_ms"], tight_reexit=tight["reexit"],
+                    travel_deg=float(load[(t >= 2.25) & (t <= 2.45)].mean()-load[(t >= -.2) & (t < 0)].mean()))
     if start is None or ts[-1]-start < .5:
         result.update(settle_ms=None, reexit=None)
         stat["settling"] = "unknown_stop" if start is None else "short"

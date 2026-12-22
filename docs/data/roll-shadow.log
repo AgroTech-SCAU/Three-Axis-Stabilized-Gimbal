@@ -1,0 +1,8 @@
+[INFO] MPC mode=1 n=793 p95_le_us=35 max_us=59 iter=1 fail=0 status=0 skip=1 cancel=0 reject=0
+peak_us loop=2599 start_gap=2607 imu=351 bus=2485 control_tx=268 console=579
+yaw_mit queued=2382 busy=0
+irq_peak_us can_rx=62 imu_dma=19 imu_critical=18
+tilt_total,axis,first_us,last_us,max_gap_us,attempts,accepted,limited_accepted,peak_error_us,peak_error_urad,peak_rate_urads
+tilt_total,0,65037252,72972664,4224,2382,2382,0,65154488,2834,38206
+tilt_total,1,65040344,72970323,10922,794,794,0,72220311,4891,31751
+tilt_total,2,65035263,72965351,10239,794,794,0,65315309,3044,63583
