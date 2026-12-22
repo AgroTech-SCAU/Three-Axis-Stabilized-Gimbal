@@ -46,7 +46,7 @@ RollSolution assemble_roll_mpc_solve(const RollInput* input) {
 
 static RollSolution roll_solve(const RollInput* p) {
     RollSolution result = { .status = ROLL_UPDATE_FAILED };
-    const float x[] = { p->dq, p->base - p->position, p->du, p->error };
+    const float x[] = { p->dq, p->base - p->position - p->offset, p->du, p->error };
     float cost[ROLL_M], low[ROWS], high[ROWS];
     for(unsigned i = 0; i < ROLL_M; ++i) {
         float value = 0.0f;

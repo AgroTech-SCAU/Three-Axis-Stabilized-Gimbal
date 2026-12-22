@@ -438,6 +438,7 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     roll->sequence = motor->sequence;
     roll->rx_us = motor->rx_timestamp_us;
     roll->valid = true;
+    if(!continuous) roll->input.offset = 0.0f;
 #ifdef GIMBAL_ROLL_NOTCH
     /* 台架专用，100 Hz 下 3.3 Hz、Q=0.42 的二阶陷波，只作用于推算的关节目标 */
     if(!continuous) {
@@ -457,9 +458,13 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
 #endif
 
     const float correction = config->axis[GIMBAL_AXIS_ROLL].max_correction;
+    /* 前一拍请求已经确认，慢变偏差只修正预测，连续性中断后重新估计 */
+    float offset = roll->input.offset;
+    offset += config->roll_offset_gain * (axis->command_base - motor->position - offset);
     roll->input = (RollInput){
         .dq = dq, .du = roll->last_move, .error = error, .position = motor->position,
         .base = axis->command_base, .lower = lower, .upper = upper, .step = step, .correction = correction,
+        .offset = gimbal_clamp(offset, -config->roll_offset_limit, config->roll_offset_limit),
     };
     roll->prepared = true;
 }

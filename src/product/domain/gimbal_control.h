@@ -94,6 +94,7 @@ typedef struct {
     GimbalAxisConfig axis[GIMBAL_AXIS_COUNT];
 #ifdef GIMBAL_MPC_SOLVER
     uint32_t roll_budget_us; /**< 0 仅供离线仿真和旁路测时 */
+    float roll_offset_gain, roll_offset_limit; /**< 慢变偏差估计增益与幅值上限 rad */
 #endif
     bool coordinates_confirmed;
     bool coupled_tilt;

@@ -20,6 +20,7 @@ typedef enum {
 /** @brief 全部输入为输出轴 rad，base 为已考虑拒绝与取消的限步起点 */
 typedef struct {
     float dq, du, error, position, base, step, lower, upper, correction;
+    float offset; /**< 仅用于预测关节响应，不移动请求和机械限位的基准 */
 } RollInput;
 
 typedef struct {

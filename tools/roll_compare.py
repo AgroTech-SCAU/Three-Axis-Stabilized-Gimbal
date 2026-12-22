@@ -11,7 +11,7 @@ import sys
 
 import numpy as np
 
-from roll_mpc import ROOT, PERIOD, STEP, QUANTUM, LIMIT, RollQP, historical, select_model
+from roll_mpc import ROOT, PERIOD, STEP, QUANTUM, LIMIT, RollQP, historical, select_model, estimate_offset
 
 
 def host(directory, notch=False):
@@ -77,6 +77,7 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None):
             raise ValueError("静止预备段异常")
     rows = []
     peak_diff = 0.
+    offset = 0.
     for k in range(1, ticks+151):
         base = dll.roll_host_base(angle, ticks, ramp, k) if ticks else 0.
         if resonance:
@@ -94,7 +95,9 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None):
         if not math.isfinite(request) or abs(request) > LIMIT+1e-6 or abs(request-anchor) > STEP+1e-6:
             raise ValueError("位置或步幅越界")
         if reference is not None and status == 1:
-            x = np.array([encoder-prev_q, anchor-encoder, prev_move])
+            if reference.offset:
+                offset = estimate_offset(offset, anchor, encoder)
+            x = np.array([encoder-prev_q, anchor-encoder-offset, prev_move])
             move_py, _ = reference.solve(x, error_in, encoder, anchor)
             peak_diff = max(peak_diff, abs(move_py-change))
         prev, prev_q, prev_move = roll, encoder, request-anchor
@@ -136,8 +139,8 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
-    model, label = select_model(args.model, args.old)
-    qp = RollQP(model, args.weight, args.iterations, args.damping, args.end_weight)
+    model, label, offset = select_model(args.model, args.old)
+    qp = RollQP(model, args.weight, args.iterations, args.damping, args.end_weight, offset)
     qp.generate(out / "solver", label, args.direct)
     dll = host(out / "solver", args.notch)
     plants = historical()
@@ -145,7 +148,7 @@ def main():
         plants[label] = model
     conditions = [(5, 24), (15, 30), (15, 19), (20, 20), (25, 20), (20, 16)]
     if args.holdout:
-        held, _ = select_model(args.holdout, None)
+        held, _, _ = select_model(args.holdout, None)
         if np.allclose(held, model):
             parser.error("留出对象与控制器模型相同")
         plants = {"holdout": held}
@@ -183,7 +186,7 @@ def main():
         w = csv.writer(f)
         w.writerow([*info, "time_s", "error_deg", "roll_deg", "cmd_deg", "status", "iterations", "limited"])
         w.writerows(curves)
-    report = dict(source="simulation", nominal=label, model=model.tolist(), weight=args.weight,
+    report = dict(source="simulation", nominal=label, model=model.tolist(), weight=args.weight, offset=offset,
                   solver="active-set" if args.direct else "OSQP", notch=args.notch, sensitivity=args.sensitivity,
                   plants={k: v.tolist() for k, v in plants.items()}, period_s=PERIOD,
                   holdout=str(args.holdout) if args.holdout else None,

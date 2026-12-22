@@ -1,6 +1,7 @@
 #include "gimbal_config.h"
 #ifdef GIMBAL_MPC_SOLVER
 #include "assemble_roll_mpc.h"
+#include "roll_model.h"
 #endif
 
 /* 关节工作范围以机械中位为零，单位 rad，所有启动方式共用 */
@@ -92,6 +93,8 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
         .control = {
 #ifdef GIMBAL_MPC_SOLVER
             .roll_budget_us = GIMBAL_ROLL_BUDGET_US,
+            .roll_offset_gain = ROLL_OFFSET_GAIN,
+            .roll_offset_limit = ROLL_OFFSET_LIMIT,
 #endif
             /* 用户确认：IMU 前X/左Y/上Z；三轴正向符合右手法则，中位反馈均为0
              * 沿用既有外Yaw(Z)-中Roll(X)-内Pitch(Y)机构模型

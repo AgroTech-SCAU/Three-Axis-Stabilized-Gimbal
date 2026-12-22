@@ -17,6 +17,8 @@ PERIOD = 0.010
 STEP = 3.14 * PERIOD
 QUANTUM = math.tau / 10000
 LIMIT = math.pi / 2
+OFFSET_GAIN = 0.02
+OFFSET_LIMIT = math.radians(.2)
 N, M = 10, 3
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +29,7 @@ def historical():
             re.findall(r'\{"(r2\w+)",\s*([0-9., \t\-]+)\}', src)}
 
 
-def segments(path):
+def segments(path, request_domain=False):
     """每行用提交前的反馈 q 与随后请求 u 配对，取消使前一拍也失效"""
     if path.suffix.lower() == ".csv":
         # 仅用于历史 USB-CAN 交叉验证，host_s 是主机批次时间
@@ -53,7 +55,10 @@ def segments(path):
                 yield np.array(block)
             block = []
         if r["accepted"]:
-            u = math.trunc(r["cmd_urad"] * 1e-6 / QUANTUM) * QUANTUM
+            # 偏差模型与板端历史一致，保留提交前的连续请求，截码误差计入偏差
+            u = r["cmd_urad"] * 1e-6
+            if not request_domain:
+                u = math.trunc(u / QUANTUM) * QUANTUM
             block.append((r["q_urad"] * 1e-6, u))
         last = r
     if len(block) >= 4:
@@ -75,7 +80,12 @@ def identify(blocks):
     return coeff, dict(samples=len(data), rank=int(rank), condition=float(s[0]/s[-1]))
 
 
-def validate(blocks, coeff, horizon):
+def estimate_offset(previous, command, position):
+    """只用上次请求和本次反馈估计慢变偏差，预测窗内保持该值"""
+    return min(OFFSET_LIMIT, max(-OFFSET_LIMIT, previous + OFFSET_GAIN*(command-position-previous)))
+
+
+def validate(blocks, coeff, horizon, offset=False):
     """仅用窗口前两个历史请求和当前反馈初始化，随后递推，不注入未来测量"""
     a, b, c, d = coeff
     errors = []
@@ -86,9 +96,14 @@ def validate(blocks, coeff, horizon):
             continue
         z = q[idx]
         dz = z - q[idx-1]
+        bias = np.zeros_like(q)
+        if offset:
+            for i in range(1, len(q)):
+                bias[i] = estimate_offset(bias[i-1], u[i-1], q[i])
+        held = bias[idx]
         for k in range(horizon):
             i = idx + k
-            dz = a*dz + b*(u[i]-z) + c*(u[i]-u[i-1]) + d*(u[i-1]-u[i-2])
+            dz = a*dz + b*(u[i]-z-held) + c*(u[i]-u[i-1]) + d*(u[i-1]-u[i-2])
             z = z + dz
         errors.extend(np.rad2deg(z-q[idx+horizon]))
     if not errors or not np.isfinite(errors).all():
@@ -97,7 +112,7 @@ def validate(blocks, coeff, horizon):
                 p95_deg=float(np.percentile(np.abs(errors), 95)))
 
 
-def fit(train, check, dest):
+def fit(train, check, dest, offset=False):
     # 直接核对反馈和请求序列，不受回执、状态打印或导出文件名影响
     seen = set()
     marked = True
@@ -106,7 +121,7 @@ def fit(train, check, dest):
         data = path.read_text(encoding="utf-8-sig", errors="replace")
         if "BOOT gimbal-" in data or "SAFE_STOP" in data or re.search(r"\bfault=(?!NONE)\w+", data):
             raise ValueError("试次中出现重启或故障，请拆分并核对有效窗口")
-        blocks = list(segments(path))
+        blocks = list(segments(path, request_domain=offset))
         if not blocks:
             raise ValueError(f"{path} 没有连续的反馈与请求")
         signature = tuple(b.tobytes() for b in blocks)
@@ -131,16 +146,20 @@ def fit(train, check, dest):
     validation = groups[len(train):]
     blocks = [b for group in validation for b in group]
     cases = dict(new=x, hold=np.zeros(4), **historical())
-    scores = {str(n*10): {name: validate(blocks, v, n) for name, v in cases.items()} for n in (5, 10)}
+    if offset:
+        cases["uncorrected"] = x
+    scores = {str(n*10): {name: validate(blocks, v, n, offset and name == "new")
+                          for name, v in cases.items()} for n in (5, 10)}
     poles = np.roots([1, -(1+x[0]-x[1]), x[0]])
     # 每个留出试次都要胜过保持当前位置，避免长记录掩盖某个方向失效
-    individual = [{str(n*10): {k: validate(group, cases[k], n) for k in ("new", "hold")}
+    individual = [{str(n*10): {k: validate(group, cases[k], n, offset and k == "new") for k in ("new", "hold")}
                    for n in (5, 10)} for group in validation]
     useful = max(abs(poles)) < 1 and all(
         s["new"]["rmse_deg"] < s["hold"]["rmse_deg"] for trial in individual for s in trial.values())
     result = dict(model=x.tolist(), train=list(map(str, train)), check=list(map(str, check)),
                   design=design, scores_ms=scores, trials_ms=individual, max_pole=float(max(abs(poles))),
-                  predictive=bool(useful), marked=marked,
+                  predictive=bool(useful), marked=marked, offset=offset,
+                  offset_gain=OFFSET_GAIN if offset else 0., offset_limit_rad=OFFSET_LIMIT if offset else 0.,
                   wire_only=any(p.suffix.lower() == ".csv" for p in train+check))
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -190,10 +209,11 @@ def prediction(model):
 
 class RollQP:
     """增量按标称周期允许的最大步长归一化，板端复用相同常数矩阵"""
-    def __init__(self, model, weight, iterations=100, damping=10.0, end_weight=6.0):
+    def __init__(self, model, weight, iterations=100, damping=10.0, end_weight=6.0, offset=False):
         if not math.isfinite(weight) or weight <= 0:
             raise ValueError("增量权重必须为正")
         self.f, self.g = prediction(model)
+        self.offset = offset
         if not math.isfinite(damping) or damping < 0 or not math.isfinite(end_weight) or end_weight <= 0:
             raise ValueError("预测角增量权重或末端误差权重无效")
         # 末段逐渐加重，惩罚预测关节位移的逐拍差，抑制滞后一拍时刹车过晚
@@ -238,6 +258,8 @@ class RollQP:
                     + "\n".join(rows) + "\n};\n")
         data = ("/* Generated by tools/roll_mpc.py */\n#pragma once\n"
                 f'#define ROLL_MODEL_TAG "{tag}"\n#define ROLL_N {N}\n#define ROLL_M {M}\n'
+                f'#define ROLL_OFFSET_GAIN {OFFSET_GAIN if self.offset else 0.:.9e}f\n'
+                f'#define ROLL_OFFSET_LIMIT {OFFSET_LIMIT:.9e}f\n'
                 f'#define ROLL_STEP {STEP:.9e}f\n' + matrix("roll_free", self.f) + matrix("roll_cost", self.linear))
         if direct:
             # 预先求出每种自由变量组合的逆，固定分量对应的行列为零
@@ -255,12 +277,14 @@ class RollQP:
 
 def select_model(path, old):
     if path is None:
-        return historical()[old], old
+        return historical()[old], old, False
     result = json.loads(path.read_text(encoding="utf-8"))
     if not result["predictive"]:
         raise ValueError("模型未优于保持预测或极点不稳定")
+    if result.get("offset") and (result["offset_gain"], result["offset_limit_rad"]) != (OFFSET_GAIN, OFFSET_LIMIT):
+        raise ValueError("偏差估计参数已改变，请重新进行留出验证")
     label = "wire" if result["wire_only"] else "identified" if result.get("marked") else "archive"
-    return np.asarray(result["model"]), "preview" if "preview" in result else label
+    return np.asarray(result["model"]), "preview" if "preview" in result else label, result.get("offset", False)
 
 
 def main():
@@ -269,6 +293,7 @@ def main():
     fit_p = sub.add_parser("fit")
     fit_p.add_argument("--train", type=Path, nargs="+", required=True)
     fit_p.add_argument("--check", type=Path, nargs="+", required=True)
+    fit_p.add_argument("--offset", action="store_true", help="估计并冻结关节请求与反馈间的慢变偏差")
     fit_p.add_argument("--out", type=Path, required=True)
     preview_p = sub.add_parser("preview")
     preview_p.add_argument("log", type=Path)
@@ -286,14 +311,14 @@ def main():
     if args.action == "fit":
         if args.out.resolve() in {p.resolve() for p in args.train + args.check}:
             parser.error("输出不能覆盖原始日志")
-        fit(args.train, args.check, args.out)
+        fit(args.train, args.check, args.out, args.offset)
     elif args.action == "preview":
         if args.out.resolve() == args.log.resolve():
             parser.error("输出不能覆盖原始日志")
         preview(args.log, args.out)
     else:
-        model, tag = select_model(args.model, args.old)
-        RollQP(model, args.weight, args.iterations, args.damping, args.end_weight).generate(args.out, tag, args.direct)
+        model, tag, offset = select_model(args.model, args.old)
+        RollQP(model, args.weight, args.iterations, args.damping, args.end_weight, offset).generate(args.out, tag, args.direct)
         print(tag, model, args.out)
 
 

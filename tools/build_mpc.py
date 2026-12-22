@@ -53,6 +53,8 @@ def build():
         if not (gen / "roll_model.h").is_file():
             raise ValueError("缺少模型或求解器")
         header = (gen / "roll_model.h").read_text(encoding="ascii")
+        if "#define ROLL_OFFSET_GAIN " not in header:
+            raise ValueError("旧版模型头缺少偏差参数，请用 roll_mpc.py 重新生成")
         if args.budget_us < 0 or (args.budget_us and '#define ROLL_MODEL_TAG "identified"' not in header):
             raise ValueError("实机闭环需要通过留出验证的新机构板载模型和实际预算")
         cfg["defines"].extend(["GIMBAL_MPC_SOLVER", f"GIMBAL_ROLL_BUDGET_US={args.budget_us}u"])
