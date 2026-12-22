@@ -39,7 +39,62 @@ def save(fig, name, note):
     plt.close(fig)
 
 
-def simulation(root, timeline):
+def tracking(root, timeline, cfg, baseline):
+    """左侧给出确定的一例，右侧使用全部扰动，避免用单一轨迹代替分布"""
+    if cfg.get("cycles"):
+        shape, angle, ms, ramp = "四次往返", 15, 1600, 0
+    elif cfg.get("smooth"):
+        shape, angle, ms, ramp = "五次曲线", 16, 240, 0
+    elif cfg.get("holdout"):
+        shape, angle, ms, ramp = "梯形速度", 12, 250, 20
+    else:
+        shape, angle, ms, ramp = "梯形速度", 15, 190, 20
+    plant = "holdout" if cfg.get("holdout") else cfg["nominal"]
+    if cfg.get("moving_resonance"):
+        plant = "3.3Hz_0.963"
+    stats = read(root/"metrics.csv")
+    series = []
+    if not cfg.get("moving_resonance"):
+        series.append(("R26", BLUE, "A", timeline, stats))
+    if baseline:
+        ref = json.loads((baseline/"summary.json").read_text(encoding="utf-8"))
+        if (not ref.get("damped") or ref.get("preview_steps") or ref.get("isolate") or
+                any(cfg.get(k, False) != ref.get(k, False) for k in
+                    ("plants", "model", "weight", "damping", "end_weight", "offset", "solver", "period_s",
+                     "cycles", "smooth", "moving_resonance", "gyro_delay_ms"))):
+            raise ValueError("需要同一模型、权重和运动工况下的原阻尼版结果")
+        series.append(("原 MPC", RED, "B", read(baseline/"timeline.csv"), read(baseline/"metrics.csv")))
+    steps = cfg.get("preview_steps")
+    label = f"预报 {steps} 拍" if steps else "MPC"
+    series.append((label, GREEN, "B", timeline, stats))
+    n = cfg["disturbance_B"]["n"]
+    model = {"identified": "新机构辨识", "holdout": "独立留出"}.get(plant, plant)
+    delay = f"，角速率延迟 {cfg['gyro_delay_ms']} ms" if cfg.get("gyro_delay_ms") else ""
+    fig, (ax, dist) = layout(f"ROLL  运动底座跟随   /   {shape}",
+                             f"闭环仿真     ·     左图用{model}模型，附加指令延迟 10 ms{delay}     ·     右图统计全部 {n} 组扰动")
+    ax.set_title(f"底座行程 {angle}°   /   {ms} ms", loc="left", pad=10)
+    dist.set_title("运动段误差分布", loc="left", pad=10)
+    ax.axvspan(0, ms, color=BLUE, alpha=.045)
+    ax.axvline(ms, color="#70838A", ls=":", lw=1.2)
+    ax.axhline(0, color="#70838A", lw=.9)
+    for name, color, mode, rows, scores in series:
+        sample = [r for r in rows if r["plant"] == plant and r["mode"] == mode and r["delay_ms"] == "10"
+                  and (int(r["angle_deg"]), int(r["move_ms"]), int(r["ramp_ms"])) == (angle, ms, ramp)]
+        values = sorted(float(r["motion_rmse_deg"]) for r in scores if r["mode"] == mode and r["test"] == "disturbance")
+        if not sample or len(values) != n:
+            raise ValueError("扰动样本缺失或对照组数不符")
+        ax.plot([0., *(ms+1000*float(r["time_s"]) for r in sample)], [0., *(float(r["roll_deg"]) for r in sample)],
+                color=color, lw=2.1, label=name)
+        dist.plot(np.linspace(0, 100, n), values, color=color, lw=2.3,
+                  label=f"{name}   中位数 {np.median(values):.2f}°")
+    ax.set(xlabel="时间 (ms)", ylabel="载荷横滚角 (°)", xlim=(0, ms+450))
+    dist.set(xlabel="分位数 (%)", ylabel="运动段 RMSE (°)", xlim=(0, 100), ylim=(0, None))
+    ax.legend(loc="lower right" if cfg.get("cycles") else "upper right", frameon=False, fontsize=10)
+    dist.legend(loc="upper left", frameon=False, fontsize=10)
+    save(fig, root/"tracking.png", "浅蓝区域为底座运动时段，虚线为停止时刻     ·     每组控制器独立闭环，分位数按各自的误差从小到大排列")
+
+
+def simulation(root, timeline, baseline=None):
     cfg = json.loads((root/"summary.json").read_text(encoding="utf-8"))
     if cfg.get("small"):
         fig, (ax,) = layout("ROLL  1° 定位   /   迟滞与延迟仿真",
@@ -76,6 +131,9 @@ def simulation(root, timeline):
         ax.set(xlim=(0, 1000), xlabel="时间 (ms)", ylabel="载荷横滚角 (°)")
         ax.legend(frameon=False, loc="lower right")
         save(fig, root/"sensitivity.png", "图中为 18 个正向算例，另有 18 个反向算例     ·     附加环节用于压力测试，尚未通过独立实测辨识")
+        return
+    if baseline or any(cfg.get(key) for key in ("preview_steps", "smooth", "cycles", "moving_resonance", "gyro_delay_ms")):
+        tracking(root, timeline, cfg, baseline)
         return
     case = "独立留出模型" if cfg["holdout"] else cfg["nominal"]
     for test in ("step", "disturbance"):
@@ -200,9 +258,11 @@ def measured(root, rows):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folders", nargs="+", type=Path)
-    for folder in parser.parse_args().folders:
+    parser.add_argument("--baseline", type=Path, help="同一批底座扰动的原阻尼版仿真目录")
+    args = parser.parse_args()
+    for folder in args.folders:
         timeline = read(folder/"timeline.csv")
         if timeline[0].get("source") == "simulation":
-            simulation(folder, timeline)
+            simulation(folder, timeline, args.baseline)
         else:
             measured(folder, timeline)
