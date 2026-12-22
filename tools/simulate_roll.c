@@ -21,6 +21,15 @@ typedef struct {
 static const double rad = 0.017453292519943295;
 static const double quantum = 0.036;
 
+#ifdef GIMBAL_ROLL_HOST
+/* 主机动态库每次只跑一个闭环，采样值与命令均用 rad */
+static GimbalControl host_state;
+static GimbalControlConfig host_config;
+static RollSolve host_solve;
+static GimbalMeasurement host_imu;
+static GimbalMotorFeedback host_feedback[GIMBAL_AXIS_COUNT];
+#endif
+
 /* 由 R25 与 R22 的 ROLL 回包和随后的位置请求拟合，取样周期 10 ms */
 static const Servo models[] = {
     {"r25",       0.60772572, 0.05213732, 0.32275136,  0.00000000},
@@ -38,6 +47,54 @@ static double base_angle(Move motion, int ramp, int tick);
 static int simulate(Servo model, Move motion, int ramp, int delay, int timeline);
 
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
+
+#ifdef GIMBAL_ROLL_HOST
+int roll_host_start(int mode) {
+    GimbalConfig config = gimbal_project_config(NULL);
+    host_config = config.control;
+    host_solve = config.roll_solve;
+    host_imu = (GimbalMeasurement){ .valid = true };
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        host_feedback[i] = (GimbalMotorFeedback){ .ready = true, .velocity_valid = true };
+    }
+    if(gimbal_control_start(&host_state, &host_config, &host_imu, host_feedback, 0) != GIMBAL_CONTROL_OK) return 0;
+    host_state.roll.mode = (RollMode)mode;
+    return 1;
+}
+
+int roll_host_step(uint32_t us, float q, float roll, float rate, float target, int cancelled, float out[7]) {
+    host_imu.timestamp_us = host_imu.acc_timestamp_us = us;
+    ++host_imu.sequence;
+    host_imu.roll = roll;
+    host_imu.gyro[0] = rate;
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        host_feedback[i].rx_timestamp_us = us;
+        ++host_feedback[i].sequence;
+    }
+    const unsigned axis = GIMBAL_AXIS_ROLL;
+    host_feedback[axis].position = q;
+    host_feedback[axis].target_cancelled = cancelled != 0;
+    host_state.axis[axis].target = target;
+    GimbalMotorCommand cmd[GIMBAL_AXIS_COUNT];
+    if(gimbal_control_update(&host_state, &host_config, &host_imu, host_feedback, us, cmd) != GIMBAL_CONTROL_OK ||
+       !cmd[axis].updated) return 0;
+    if(host_state.roll.prepared) {
+        gimbal_control_apply_roll(&host_state, &host_config, host_solve(&host_state.roll.input), &cmd[axis]);
+    }
+    out[0] = cmd[axis].position;
+    out[1] = host_state.roll.result.status;
+    out[2] = host_state.roll.result.move;
+    out[3] = host_state.roll.result.iterations;
+    out[4] = host_state.axis[axis].command_base;
+    out[5] = host_state.axis[axis].rate_limited;
+    out[6] = host_state.roll.input.error;
+    return 1;
+}
+
+double roll_host_base(double angle, int ticks, int ramp, int k) {
+    return base_angle((Move){angle, ticks}, ramp, k);
+}
+#endif
 
 int main(int argc, char** argv) {
     const Move moves[] = {{5, 24}, {15, 30}, {15, 19}, {20, 20}, {25, 20}, {20, 16}};

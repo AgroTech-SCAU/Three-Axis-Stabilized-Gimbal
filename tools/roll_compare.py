@@ -1,0 +1,211 @@
+"""同一机械模型和底座轨迹下闭环运行 R26 与生成的 C 求解器，全程不访问硬件"""
+
+import argparse
+import csv
+import ctypes as ct
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+
+from roll_mpc import ROOT, PERIOD, STEP, QUANTUM, LIMIT, RollQP, historical, select_model
+
+
+def host(directory, notch=False):
+    lib = directory / ("roll.dll" if sys.platform == "win32" else "roll.so")
+    defines = ("GIMBAL_MANUAL_BENCH GIMBAL_HT_FEEDBACK_PERIOD_MS=10u GIMBAL_HT_RESPONSE_BENCH "
+               "GIMBAL_HT_SPEED_314_BENCH GIMBAL_YAW_DAMPING_BENCH GIMBAL_YAW_STIFFNESS_BENCH "
+               "GIMBAL_ROLL_DAMPING_BENCH GIMBAL_MPC_SOLVER GIMBAL_ROLL_HOST GIMBAL_ROLL_BUDGET_US=0")
+    if notch:
+        defines += " GIMBAL_ROLL_NOTCH"
+    includes = ["src/product/assemble", "src/product/domain", "src/product/service",
+                "src/components/device", directory, directory / "inc/public", directory / "inc/private"]
+    generated = [] if "#define ROLL_DIRECT " in (directory/"roll_model.h").read_text() else [
+        directory/"workspace.c", *sorted((directory/"src").glob("*.c"))]
+    subprocess.run(["gcc", "-std=c11", "-O2", "-shared", "-fPIC", *("-D"+s for s in defines.split()),
+                    *("-I"+str(i) for i in includes), "tools/simulate_roll.c", "src/product/domain/gimbal_control.c",
+                    "src/product/assemble/gimbal_config.c", "src/product/assemble/assemble_roll_mpc.c",
+                    *generated, "-lm", "-o", lib],
+                   cwd=ROOT, check=True)
+    dll = ct.CDLL(str(lib))
+    dll.roll_host_start.argtypes = [ct.c_int]
+    dll.roll_host_step.argtypes = [ct.c_uint32, *([ct.c_float]*4), ct.c_int, ct.POINTER(ct.c_float)]
+    dll.roll_host_base.argtypes = [ct.c_double, ct.c_int, ct.c_int, ct.c_int]
+    dll.roll_host_base.restype = ct.c_double
+    return dll
+
+
+def metrics(t, error, direction, duration=0.5, band=1.0):
+    """t 从阶跃或已知底座停止时刻起，误差为目标减实测，单位 s 和度"""
+    t, e = np.asarray(t), np.asarray(error)
+    if len(t) < 2 or not np.isfinite(e).all() or not np.isfinite(t).all() or np.any(np.diff(t) <= 0):
+        raise ValueError("缺少有效时间序列")
+    first, settle, reexit = None, None, False
+    for ti, ei in zip(t, e, strict=True):
+        if ti < 0:
+            continue
+        if abs(ei) > band:
+            first = None
+            reexit |= settle is not None
+        elif first is None:
+            first = ti
+        elif ti-first >= duration-1e-9 and settle is None:
+            settle = round(float(first)*1000, 3)
+    post = e[t >= 0]
+    if not len(post):
+        raise ValueError("未覆盖事件后观测窗")
+    return dict(rmse_deg=float(np.sqrt(np.mean(e**2))), peak_deg=float(np.abs(e).max()),
+                overshoot_deg=max(0., float(np.max(-direction*post))) if direction else None,
+                settle_ms=settle, reexit=bool(reexit), end_error_deg=float(e[t >= t[-1]-0.2].mean()))
+
+
+def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None):
+    angle, ticks, ramp = move
+    a, b, c, d = plant
+    q = dq = u = du = last = prev = prev_q = prev_move = 0.
+    response = past = 0.
+    out = (ct.c_float*7)()
+    if not dll.roll_host_start(mode):
+        raise ValueError("控制器启动失败")
+    # 台架只允许静止 300 ms 后触发，提前建立反馈历史，阶跃首拍也由所选控制器计算
+    for i in range(1, 31):
+        if (not dll.roll_host_step(i*10000, 0., 0., 0., 0., 0, out) or out[0] != 0.
+                or out[1] != int(mode == 2 and i > 1)):
+            raise ValueError("静止预备段异常")
+    rows = []
+    peak_diff = 0.
+    for k in range(1, ticks+151):
+        base = dll.roll_host_base(angle, ticks, ramp, k) if ticks else 0.
+        if resonance:
+            # 只做灵敏度分析，附加直流增益为 1 的二阶环节，不作为已辨识的结构模型
+            freq, rho = resonance
+            a1 = 2*rho*math.cos(math.tau*freq*PERIOD)
+            past, response = response, a1*response - rho**2*past + (1-a1+rho**2)*q
+        else:
+            response = q
+        roll, target = base+response, 0. if ticks else angle
+        encoder = round(q/QUANTUM)*QUANTUM
+        if not dll.roll_host_step((k+30)*10000, encoder, roll, (roll-prev)/PERIOD, target, 0, out):
+            raise ValueError("控制器未提交")
+        request, status, change, iterations, anchor, limited, error_in = out
+        if not math.isfinite(request) or abs(request) > LIMIT+1e-6 or abs(request-anchor) > STEP+1e-6:
+            raise ValueError("位置或步幅越界")
+        if reference is not None and status == 1:
+            x = np.array([encoder-prev_q, anchor-encoder, prev_move])
+            move_py, _ = reference.solve(x, error_in, encoder, anchor)
+            peak_diff = max(peak_diff, abs(move_py-change))
+        prev, prev_q, prev_move = roll, encoder, request-anchor
+        rows.append(((k-ticks if ticks else k-1)*PERIOD, math.degrees(target-roll), math.degrees(roll),
+                     math.degrees(request), int(status), int(iterations), int(limited)))
+        wire = math.trunc(request/QUANTUM)*QUANTUM
+        applied = last if delay else wire
+        last = wire
+        delta_u = applied-u
+        dq = a*dq + b*(applied-q) + c*delta_u + d*du
+        q += dq
+        u, du = applied, delta_u
+    z = np.array(rows)
+    score = metrics(z[:, 0], z[:, 1], np.sign(-angle if ticks else angle))
+    score["tail_pp_deg"] = float(np.ptp(z[-50:, 2]))
+    score.update(max_iter=int(z[:, 5].max()), failures=int(sum(z[:, 4] > 1)), solves=int(sum(z[:, 4] == 1)),
+                 limited=int(z[:, 6].sum()), max_diff_codes=peak_diff/QUANTUM if reference is not None else None)
+    if ticks:
+        score["motion_rmse_deg"] = float(np.sqrt(np.mean(z[:ticks, 1]**2)))
+    else:
+        score["motion_rmse_deg"] = None
+    return score, rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", type=Path)
+    parser.add_argument("--holdout", type=Path, help="只用单独拟合的留出对象和另一批扰动，不替换控制器模型")
+    parser.add_argument("--old", choices=historical(), default="r25_d")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--weight", type=float, required=True)
+    parser.add_argument("--damping", type=float, default=10.)
+    parser.add_argument("--end-weight", type=float, default=6.)
+    parser.add_argument("--iterations", type=int, default=100)
+    parser.add_argument("--direct", action="store_true")
+    parser.add_argument("--notch", action="store_true")
+    parser.add_argument("--sensitivity", action="store_true", help="附加 2.9–3.8 Hz 二阶响应，仅测试新模型的固定底座定位")
+    parser.add_argument("--cross-check", action="store_true", help="逐拍对比 Python 双精度与 C 单精度首步")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    out.mkdir(exist_ok=True, parents=True)
+    model, label = select_model(args.model, args.old)
+    qp = RollQP(model, args.weight, args.iterations, args.damping, args.end_weight)
+    qp.generate(out / "solver", label, args.direct)
+    dll = host(out / "solver", args.notch)
+    plants = historical()
+    if args.model:
+        plants[label] = model
+    conditions = [(5, 24), (15, 30), (15, 19), (20, 20), (25, 20), (20, 16)]
+    if args.holdout:
+        held, _ = select_model(args.holdout, None)
+        if np.allclose(held, model):
+            parser.error("留出对象与控制器模型相同")
+        plants = {"holdout": held}
+        conditions = [(3, 32), (5, 24), (8, 27), (12, 25), (18, 23), (23, 17)]
+    moves = [(math.radians(amp*sign), n, r) for amp, n in
+             conditions
+             for sign in (-1, 1) for r in (2, 6)]
+    moves += [(math.radians(angle), 0, 0) for angle in (-5, 5, 0)]
+    scores, curves = [], []
+    if args.sensitivity:
+        if args.holdout or not args.model:
+            parser.error("灵敏度分析需要指定单一 --model，不能用 --holdout")
+        plants = {f"{f:.1f}Hz_{r}": model for f in [2.9, 3.3, 3.8] for r in [.94, .963, .978]}
+        moves = [m for m in moves if not m[1] and m[0]]
+    for name, plant in plants.items():
+        resonance = tuple(map(float, name.split("Hz_"))) if args.sensitivity else None
+        for move in moves:
+            angle, ticks, ramp = move
+            for lag in (0, 1):
+                for mode, variant in ([(2, "B")] if args.sensitivity else [(0, "A"), (2, "B")]):
+                    check = qp if mode and args.cross_check else None
+                    score, trace = closed_loop(dll, plant, move, lag, mode, check, resonance)
+                    test = "disturbance" if ticks else "step" if angle else "static"
+                    info = dict(source="simulation", plant=name, mode=variant, test=test,
+                                angle_deg=round(math.degrees(angle)), move_ms=ticks*10,
+                                ramp_ms=ramp*10, delay_ms=lag*10)
+                    scores.append({**info, **score})
+                    if name == label or args.holdout or args.sensitivity:
+                        curves.extend([(*info.values(), *row) for row in trace])
+    with (out/"metrics.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=scores[0])
+        w.writeheader()
+        w.writerows(scores)
+    with (out/"timeline.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow([*info, "time_s", "error_deg", "roll_deg", "cmd_deg", "status", "iterations", "limited"])
+        w.writerows(curves)
+    report = dict(source="simulation", nominal=label, model=model.tolist(), weight=args.weight,
+                  solver="active-set" if args.direct else "OSQP", notch=args.notch, sensitivity=args.sensitivity,
+                  plants={k: v.tolist() for k, v in plants.items()}, period_s=PERIOD,
+                  holdout=str(args.holdout) if args.holdout else None,
+                  damping=args.damping, end_weight=args.end_weight,
+                  max_iter=args.iterations, failures=sum(s["failures"] for s in scores),
+                  peak_codes=max((s["max_diff_codes"] for s in scores if s["max_diff_codes"] is not None), default=None))
+    for test in ("disturbance", "step", "static"):
+        for mode in ("A", "B"):
+            g = [s for s in scores if s["test"] == test and s["mode"] == mode]
+            result = dict(n=len(g), unsettled=sum(s["settle_ms"] is None for s in g),
+                          failed=sum(s["failures"] for s in g), reexit=sum(s["reexit"] for s in g))
+            for field in ("motion_rmse_deg", "rmse_deg", "overshoot_deg", "settle_ms", "peak_deg", "tail_pp_deg", "max_iter"):
+                values = [s[field] for s in g if s[field] is not None]
+                if values:
+                    result[field] = dict(zip(("median", "p95", "worst"), np.percentile(values, [50, 95, 100]).tolist()))
+            report[f"{test}_{mode}"] = result
+    (out/"summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    suite = f"{len(scores)} sensitivity cases" if args.sensitivity else f"{len(scores)//2} paired cases"
+    print(f"{suite}, failures={report['failures']}, max_diff_codes={report['peak_codes']}")
+    if report["failures"] or (report["peak_codes"] or 0) > 1:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
