@@ -71,8 +71,11 @@ def metrics(t, error, direction, duration=0.5, band=1.0):
                 settle_ms=settle, reexit=bool(reexit), end_error_deg=float(e[t >= t[-1]-0.2].mean()))
 
 
-def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, small=None, cycles=False, gyro_delay=0):
+def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, small=None, cycles=False, gyro_delay=0,
+                profile=None):
     angle, ticks, ramp = move
+    if profile is not None and (not ticks or len(profile) != ticks or not np.isfinite(profile).all()):
+        raise ValueError("扰动序列与给定拍数不符或包含非有限值")
     a, b, c, d = plant
     q = dq = u = du = last = prev = prev_q = prev_move = 0.
     response = past = 0.
@@ -91,7 +94,10 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
     peak_diff = 0.
     offset = 0.
     for k in range(1, ticks+(247 if small else 151)):
-        if cycles:
+        if profile is not None:
+            # 逐拍给仿真对象施加相对底座角，控制器只收到当前反馈
+            base = profile[min(k, ticks)-1]
+        elif cycles:
             # 从零向负方向出发，整四周期后回零，最后半程方向与 angle 一致
             base = angle*.5*(math.cos(8*math.pi*k/ticks)-1.) if k < ticks else 0.
         elif ticks and not ramp:
@@ -144,7 +150,7 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
         q += dq
         u, du = applied, delta_u
     z = np.array(rows)
-    score = metrics(z[:, 0], z[:, 1], np.sign(-angle if ticks else angle))
+    score = metrics(z[:, 0], z[:, 1], 0 if profile is not None else np.sign(-angle if ticks else angle))
     if small:
         strict = metrics(z[:, 0], z[:, 1], np.sign(angle), band=.2)
         score.update(tight_ms=strict["settle_ms"], tight_reexit=strict["reexit"])
