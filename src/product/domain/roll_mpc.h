@@ -37,6 +37,9 @@ typedef struct {
     float last_position, last_move;
 #ifdef GIMBAL_ROLL_NOTCH
     float x1, x2, y1, y2;
+#ifdef GIMBAL_ROLL_RATE_DAMPING
+    float damping;
+#endif
 #endif
     uint32_t sequence, rx_us;
     bool valid, prepared;

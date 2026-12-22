@@ -14,14 +14,17 @@ def build():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", choices=("Debug", "Release"), default="Release")
     for axis in ("roll", "pitch", "yaw"):
-        parser.add_argument(f"--{axis}-deg", type=int, choices=(0, 3, 5), default=0, help="台架预设幅值，0 禁止位置预设")
+        parser.add_argument(f"--{axis}-deg", type=int, choices=(0, 1, 3, 5) if axis == "roll" else (0, 3, 5),
+                            default=0, help="台架预设幅值，0 禁止位置预设")
     parser.add_argument("--solver", action="store_true", help="编入由 roll_mpc.py 生成的求解器")
     parser.add_argument("--budget-us", type=int, default=0, help="实测预算，0 只允许旁路")
-    parser.add_argument("--notch", action="store_true", help="只在 MPC 内抑制 3.3 Hz 的目标波动")
+    shaping = parser.add_mutually_exclusive_group()
+    shaping.add_argument("--notch", action="store_true", help="复现原 3.3 Hz 宽陷波")
+    shaping.add_argument("--damped", action="store_true", help="MPC 内采用窄一些的陷波和双速率阻尼")
     parser.add_argument("--identify-roll", action="store_true", help="固定底座关节辨识，ROLL 保持接管角，仅允许一次 +1° 平滑预设")
     parser.add_argument("--builder", type=Path)
     args = parser.parse_args()
-    if (args.budget_us or args.notch) and not args.solver:
+    if (args.budget_us or args.notch or args.damped) and not args.solver:
         parser.error("时间预算和陷波需要 --solver")
     if args.identify_roll and any((args.roll_deg, args.pitch_deg, args.yaw_deg, args.budget_us)):
         parser.error("关节辨识版不能同时启用载荷角预设或 MPC 输出")
@@ -32,7 +35,7 @@ def build():
                 "GIMBAL_HT_RESPONSE_BENCH", "STM32H723xx"}
     if (Path(cfg["rootDir"]).resolve() != ROOT or not required.issubset(cfg["defines"]) or
             any(x.startswith(("GIMBAL_MPC_", "GIMBAL_BENCH_", "GIMBAL_ROLL_BUDGET_US",
-                              "GIMBAL_ROLL_NOTCH", "GIMBAL_ROLL_IDENTIFY")) for x in cfg["defines"])):
+                              "GIMBAL_ROLL_NOTCH", "GIMBAL_ROLL_RATE_DAMPING", "GIMBAL_ROLL_IDENTIFY")) for x in cfg["defines"])):
         raise ValueError("需要本仓库的 R26 手动启动 EIDE 参数，先重新构建所选配置")
     out = Path("build/MpcBench")
     out.mkdir(exist_ok=True)
@@ -58,8 +61,10 @@ def build():
         if args.budget_us < 0 or (args.budget_us and '#define ROLL_MODEL_TAG "identified"' not in header):
             raise ValueError("实机闭环需要通过留出验证的新机构板载模型和实际预算")
         cfg["defines"].extend(["GIMBAL_MPC_SOLVER", f"GIMBAL_ROLL_BUDGET_US={args.budget_us}u"])
-        if args.notch:
+        if args.notch or args.damped:
             cfg["defines"].append("GIMBAL_ROLL_NOTCH")
+        if args.damped:
+            cfg["defines"].append("GIMBAL_ROLL_RATE_DAMPING")
         cfg["incDirs"].append(gen.as_posix())
         if "#define ROLL_DIRECT " not in header:
             cfg["incDirs"].extend(p.as_posix() for p in (gen / "inc/public", gen / "inc/private"))

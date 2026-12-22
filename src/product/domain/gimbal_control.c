@@ -440,18 +440,32 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     roll->valid = true;
     if(!continuous) roll->input.offset = 0.0f;
 #ifdef GIMBAL_ROLL_NOTCH
-    /* 台架专用，100 Hz 下 3.3 Hz、Q=0.42 的二阶陷波，只作用于推算的关节目标 */
+    /* 台架专用，100 Hz 下的 3.3 Hz 陷波只作用于推算的关节目标 */
     if(!continuous) {
         roll->x1 = roll->x2 = roll->y1 = roll->y2 = axis->command_base;
+#ifdef GIMBAL_ROLL_RATE_DAMPING
+        roll->damping = 0.0f;
+#endif
         return;
     }
     float x = motor->position + axis->error;
+#ifdef GIMBAL_ROLL_RATE_DAMPING
+    /* Q=0.50，单独平滑载荷和关节速率的阻尼项，避免对阶跃目标求导 */
+    float y = 0.82619466f * (x + roll->x2) - 1.61699663f * (roll->x1 - roll->y1) - 0.65238932f * roll->y2;
+    float seconds = (float)dt * 1.0e-6f;
+    float damping = 0.020f * (axis->rate + dq / seconds);
+    roll->damping += seconds / (0.030f + seconds) * (damping - roll->damping);
+#else
     float y = 0.79873609f * (x + roll->x2) - 1.56325578f * (roll->x1 - roll->y1) - 0.59747219f * roll->y2;
+#endif
     roll->x2 = roll->x1;
     roll->x1 = x;
     roll->y2 = roll->y1;
     roll->y1 = y;
     float error = y - motor->position;
+#ifdef GIMBAL_ROLL_RATE_DAMPING
+    error -= roll->damping;
+#endif
 #else
     if(!continuous) return;
     float error = axis->error;
