@@ -10,6 +10,9 @@ static GimbalControlStatus gimbal_validate(const GimbalControlConfig* config, co
                                           const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us, GimbalKinematics* model);
 static float gimbal_clamp(float value, float lower, float upper);
 static float gimbal_wrap(float angle);
+#ifdef GIMBAL_ROLL_IDENTIFY
+static float gimbal_identify_goal(RollIdentification* id, uint32_t now_us);
+#endif
 static bool gimbal_config_valid(const GimbalControlConfig* config);
 static void gimbal_encoder_limits(const GimbalAxisConfig* config, float* lower, float* upper);
 static float gimbal_error_correction(const GimbalAxisConfig* config, float error, float rate);
@@ -40,6 +43,9 @@ GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalContr
         return status;
     }
     memset(state, 0, sizeof(*state));
+#ifdef GIMBAL_ROLL_IDENTIFY
+    state->identify.origin = motor[GIMBAL_AXIS_ROLL].position;
+#endif
     const float target[GIMBAL_AXIS_COUNT] = { measurement->yaw, measurement->roll, measurement->pitch };
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
         state->axis[i].target = target[i];
@@ -169,6 +175,9 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         }
 #endif
         axis->filtered_goal += alpha * (goal - axis->filtered_goal);
+#ifdef GIMBAL_ROLL_IDENTIFY
+        if(i == GIMBAL_AXIS_ROLL) axis->filtered_goal = gimbal_identify_goal(&state->identify, now_us);
+#endif
         /* 高擎恢复时不一次补齐积压位移，滤波仍按原来的时间推进 */
         uint32_t step_us = filter_us;
         if(tuning->step_period_us && step_us > tuning->step_period_us) {
@@ -239,6 +248,9 @@ void gimbal_control_apply_roll(GimbalControl* state, const GimbalControlConfig* 
 
 void gimbal_control_stop(GimbalControl* state) {
     if(state != NULL) {
+#ifdef GIMBAL_ROLL_IDENTIFY
+        state->identify = (RollIdentification){ 0 };
+#endif
 #ifdef GIMBAL_MPC_SOLVER
         state->roll = (RollHistory){ 0 };
 #endif
@@ -450,6 +462,19 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
         .base = axis->command_base, .lower = lower, .upper = upper, .step = step, .correction = correction,
     };
     roll->prepared = true;
+}
+#endif
+
+#ifdef GIMBAL_ROLL_IDENTIFY
+/* 首尾速度和加速度均为零，完成后保持终点，避免计时器回绕重新起步 */
+static float gimbal_identify_goal(RollIdentification* id, uint32_t now_us) {
+    if(!id->started) return id->origin;
+    uint32_t elapsed = now_us - id->start_us;
+    if(elapsed >= GIMBAL_ROLL_ID_US) id->complete = true;
+    if(id->complete) return id->origin + GIMBAL_ROLL_ID_RAD;
+    float t = (float)elapsed / (float)GIMBAL_ROLL_ID_US;
+    float progress = t * t * t * (10.0f + t * (6.0f * t - 15.0f));
+    return id->origin + GIMBAL_ROLL_ID_RAD * progress;
 }
 #endif
 

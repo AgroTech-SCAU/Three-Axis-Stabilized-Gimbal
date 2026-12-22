@@ -18,17 +18,21 @@ def build():
     parser.add_argument("--solver", action="store_true", help="编入由 roll_mpc.py 生成的求解器")
     parser.add_argument("--budget-us", type=int, default=0, help="实测预算，0 只允许旁路")
     parser.add_argument("--notch", action="store_true", help="只在 MPC 内抑制 3.3 Hz 的目标波动")
+    parser.add_argument("--identify-roll", action="store_true", help="固定底座关节辨识，ROLL 保持接管角，仅允许一次 +1° 平滑预设")
     parser.add_argument("--builder", type=Path)
     args = parser.parse_args()
     if (args.budget_us or args.notch) and not args.solver:
         parser.error("时间预算和陷波需要 --solver")
+    if args.identify_roll and any((args.roll_deg, args.pitch_deg, args.yaw_deg, args.budget_us)):
+        parser.error("关节辨识版不能同时启用载荷角预设或 MPC 输出")
     os.chdir(ROOT)
     cfg = json.loads((Path("build") / args.source / "builder.params").read_text(encoding="utf-8-sig"))
     required = {"GIMBAL_MANUAL_BENCH", "GIMBAL_HT_FEEDBACK_PERIOD_MS=10u", "GIMBAL_ROLL_DAMPING_BENCH",
                 "GIMBAL_YAW_STIFFNESS_BENCH", "GIMBAL_HT_SPEED_314_BENCH", "GIMBAL_YAW_DAMPING_BENCH",
                 "GIMBAL_HT_RESPONSE_BENCH", "STM32H723xx"}
     if (Path(cfg["rootDir"]).resolve() != ROOT or not required.issubset(cfg["defines"]) or
-            any(x.startswith(("GIMBAL_MPC_", "GIMBAL_BENCH_", "GIMBAL_ROLL_BUDGET_US")) for x in cfg["defines"])):
+            any(x.startswith(("GIMBAL_MPC_", "GIMBAL_BENCH_", "GIMBAL_ROLL_BUDGET_US",
+                              "GIMBAL_ROLL_NOTCH", "GIMBAL_ROLL_IDENTIFY")) for x in cfg["defines"])):
         raise ValueError("需要本仓库的 R26 手动启动 EIDE 参数，先重新构建所选配置")
     out = Path("build/MpcBench")
     out.mkdir(exist_ok=True)
@@ -38,6 +42,8 @@ def build():
     cfg["options"].update(beforeBuildTasks=[], afterBuildTasks=[])
     cfg["defines"].extend(["GIMBAL_MPC_BENCH", f"GIMBAL_BENCH_ROLL_DEG={args.roll_deg}",
                            f"GIMBAL_BENCH_PITCH_DEG={args.pitch_deg}", f"GIMBAL_BENCH_YAW_DEG={args.yaw_deg}"])
+    if args.identify_roll:
+        cfg["defines"].append("GIMBAL_ROLL_IDENTIFY")
     sources = {Path(s).as_posix() for s in cfg["sourceList"]}
     for path in sorted(Path("src/product").rglob("*.c")):
         if path.as_posix() not in sources:

@@ -1099,6 +1099,19 @@ static const char* gimbal_bench_trial(const char* arg) {
     if(!gimbal_state.running || !gimbal_state.ready || gimbal_state.fault || gimbal_state.run_waiting ||
        !measurement.valid) return "STATE";
     if(us - bench_last_motion_us < 300000u) return bench_blocker;
+#ifdef GIMBAL_ROLL_IDENTIFY
+    if(strcmp(arg, "roll identify")) return "PRESET";
+    RollIdentification* id = &gimbal_state.control.identify;
+    if(id->started) return "DONE";
+    const GimbalAxisConfig* cfg = &gimbal_config.control.axis[GIMBAL_AXIS_ROLL];
+    float target = id->origin + GIMBAL_ROLL_ID_RAD;
+    float joint = cfg->direction * cfg->ratio * (target - cfg->zero);
+    if(joint < cfg->min_angle || joint > cfg->max_angle || fabsf(target) > cfg->protocol_limit) return "RANGE";
+    if(!gimbal_trace_trial(us, GIMBAL_AXIS_ROLL, bench_origin[GIMBAL_AXIS_ROLL], id->origin, target)) return "TRACE";
+    id->start_us = us;
+    id->started = true;
+    return NULL;
+#else
     const char* names[] = { "yaw ", "roll ", "pitch " };
     const float angles[] = { measurement.yaw, measurement.roll, measurement.pitch };
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
@@ -1132,6 +1145,7 @@ static const char* gimbal_bench_trial(const char* arg) {
         return NULL;
     }
     return "AXIS";
+#endif
 }
 #endif
 
@@ -1185,6 +1199,9 @@ static void gimbal_handle_console_line(void) {
 #endif
 #ifdef GIMBAL_MPC_BENCH
     if(!strcmp(console_line, "bench")) {
+#ifdef GIMBAL_ROLL_IDENTIFY
+        log_info("BENCH joint=ROLL rise_us=%u delta_deg=1", GIMBAL_ROLL_ID_US);
+#endif
         uint32_t still_ms = (delay_now_us() - bench_last_motion_us) / 1000u;
         log_info("BENCH manual preset_deg Y/R/P=%u/%u/%u still_ms=%lu gate=%s",
                  bench_degrees[0], bench_degrees[1], bench_degrees[2], (unsigned long)still_ms,

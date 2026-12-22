@@ -114,7 +114,7 @@ def fit(train, check, dest):
             raise ValueError("辨识和验证必须使用不同试次")
         seen.add(signature)
         groups.append(blocks)
-        marks = re.findall(r"^trial,\d+,(\d+),1,-?\d+,-?\d+,-?\d+$", data, re.M)
+        marks = re.findall(r"^(?:joint_)?trial,\d+,(\d+),1,-?\d+,-?\d+,-?\d+$", data, re.M)
         if len(marks) != 1 or data.count("TRACE TILT recording") != 1 or path.suffix.lower() == ".csv":
             marked = False
         else:

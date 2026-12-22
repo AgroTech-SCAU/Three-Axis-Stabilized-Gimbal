@@ -366,7 +366,12 @@ void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_
     int length;
 #ifdef GIMBAL_MPC_BENCH
     if(trial.pending) {
+#ifdef GIMBAL_ROLL_IDENTIFY
+        /* 载荷保持参考、关节起点和终点，区别于载荷阶跃的三个姿态角 */
+        length = snprintf(line, sizeof(line), "joint_trial,%lu,%lu,%u,%ld,%ld,%ld\r\n",
+#else
         length = snprintf(line, sizeof(line), "trial,%lu,%lu,%u,%ld,%ld,%ld\r\n",
+#endif
                           (unsigned long)trial.id, (unsigned long)trial.us, (unsigned)trial.axis,
                           trace_microradians(trial.initial), trace_microradians(trial.from),
                           trace_microradians(trial.target));

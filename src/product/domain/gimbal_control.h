@@ -140,8 +140,24 @@ typedef struct {
     uint32_t feedback_sequence; /**< 上次采纳的本轴状态反馈，提交被拒绝时由 service 恢复 */
 } GimbalAxisState;
 
+#ifdef GIMBAL_ROLL_IDENTIFY
+#if !defined(GIMBAL_MPC_BENCH) || GIMBAL_ROLL_BUDGET_US || GIMBAL_BENCH_ROLL_DEG || GIMBAL_BENCH_PITCH_DEG || GIMBAL_BENCH_YAW_DEG
+#error "Joint identification is exclusive to the fixed-base bench without active MPC or attitude presets"
+#endif
+#define GIMBAL_ROLL_ID_RAD 0.01745329252f
+#define GIMBAL_ROLL_ID_US 500000u
+typedef struct {
+    float origin; /**< 本次接管时的编码器角，单位 rad */
+    uint32_t start_us;
+    bool started, complete;
+} RollIdentification;
+#endif
+
 typedef struct {
     GimbalAxisState axis[GIMBAL_AXIS_COUNT];
+#ifdef GIMBAL_ROLL_IDENTIFY
+    RollIdentification identify;
+#endif
 #ifdef GIMBAL_MPC_SOLVER
     RollHistory roll;
 #endif
