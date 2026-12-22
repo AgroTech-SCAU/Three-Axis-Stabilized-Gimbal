@@ -449,14 +449,16 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
     f->quiet_ticks = speed <= code && f->stage == ROLL_FOLLOW_CONFIRMED ? f->quiet_ticks + 1u : 0u;
     bool smooth = f->tracking_ticks >= 3 && f->quiet_ticks < 4 &&
                   fabsf(change) < 11.0f * code && fabsf(change - f->last_change) < 5.0f * code;
-    /* 固定底座回摆时融合角会滞后，载荷角变化与角速率不相符时不作外推 */
-    bool consistent = fabsf(load - gyro) <= fmaxf(2.0f * code, 0.5f * fabsf(load));
+    /* 角速率可能滞后，按当前与前两拍的载荷增量核对，不引入未来样本 */
+    float mismatch = fminf(fabsf(load - gyro), fminf(fabsf(f->load1 - gyro), fabsf(f->load2 - gyro)));
+    bool consistent = mismatch <= fmaxf(2.0f * code, 0.5f * fabsf(gyro));
     if(!consistent || speed > max_drift + code) {
         f->stage = 0;
     }
     else if(!f->stage) {
         /* 起步时推算的外部运动应明显大于关节运动与近期指令变化 */
-        if(!f->freeze_offset && steady && fmaxf(f->activity, fabsf(joint)) < 0.5f * speed) {
+        if(!f->freeze_offset && steady && fabsf(gyro) > 2.0f * code && gyro * load > 0.0f &&
+           fmaxf(f->activity, fabsf(joint)) < 0.5f * speed) {
             f->growth = fmaxf(0.0f, growth);
             f->initial_dq = joint;
             f->initial_speed = speed;
@@ -486,6 +488,8 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
     if(f->stage != ROLL_FOLLOW_CONFIRMED) f->tracking_ticks = 0;
     else if(f->tracking_ticks < 3) ++f->tracking_ticks;
     f->freeze_offset = f->stage || (f->freeze_offset && f->activity > 2.0f * code);
+    f->load2 = f->load1;
+    f->load1 = load;
     f->last_change = change;
     f->previous = drift;
     f->reference = x;

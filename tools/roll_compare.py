@@ -71,7 +71,7 @@ def metrics(t, error, direction, duration=0.5, band=1.0):
                 settle_ms=settle, reexit=bool(reexit), end_error_deg=float(e[t >= t[-1]-0.2].mean()))
 
 
-def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, small=None, cycles=False):
+def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, small=None, cycles=False, gyro_delay=0):
     angle, ticks, ramp = move
     a, b, c, d = plant
     q = dq = u = du = last = prev = prev_q = prev_move = 0.
@@ -110,7 +110,7 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
         roll, target = base+response, 0. if ticks else angle
         encoder = round(q/QUANTUM)*QUANTUM
         rate_history = [(roll-prev)/PERIOD, *rate_history[:2]]
-        rate = rate_history[small[1] if small else 0]
+        rate = rate_history[small[1] if small else gyro_delay]
         if not dll.roll_host_step((k+30)*10000, encoder, roll, rate, target, 0, out):
             raise ValueError("控制器未提交")
         request, status, change, iterations, anchor, limited, error_in = out
@@ -185,10 +185,13 @@ def main():
     motion = parser.add_mutually_exclusive_group()
     motion.add_argument("--smooth", action="store_true", help="仅比较底座五次曲线，使用另一批幅度和时长")
     motion.add_argument("--cycles", action="store_true", help="连续四次余弦往返，另计后三周期跟随误差")
+    parser.add_argument("--gyro-delay-ms", type=int, choices=(0, 10, 20), default=0, help="单独延迟载荷角速率，角度与编码器时标不变")
     parser.add_argument("--cross-check", action="store_true", help="逐拍对比 Python 双精度与 C 单精度首步")
     args = parser.parse_args()
     if (args.smooth or args.cycles) and (args.sensitivity or args.small):
         parser.error("--smooth 和 --cycles 只适用于底座扰动")
+    if args.gyro_delay_ms and args.small:
+        parser.error("--small 已扫描全部陀螺延迟")
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
     model, label, offset = select_model(args.model, args.old)
@@ -237,13 +240,16 @@ def main():
                 modes = [(2, "B")] if resonance else [(0, "A"), (2, "B")]
                 for mode, variant, profile in ((i, v, p) for i, v in modes for p in profiles):
                     check = qp if mode and args.cross_check else None
-                    score, trace = closed_loop(dll, plant, move, lag, mode, check, resonance, profile, args.cycles)
+                    score, trace = closed_loop(dll, plant, move, lag, mode, check, resonance, profile, args.cycles,
+                                               args.gyro_delay_ms//10)
                     test = "disturbance" if ticks else "step" if angle else "static"
                     info = dict(source="simulation", plant=name, mode=variant, test=test,
                                 angle_deg=round(math.degrees(angle)), move_ms=ticks*10,
                                 ramp_ms=ramp*10, delay_ms=lag*10)
                     if profile:
                         info.update(play_deg=profile[0], gyro_delay_ms=profile[1]*10)
+                    elif args.gyro_delay_ms:
+                        info.update(gyro_delay_ms=args.gyro_delay_ms)
                     scores.append({**info, **score})
                     if name == label or args.holdout or resonance:
                         curves.extend([(*info.values(), *row) for row in trace])
@@ -261,6 +267,7 @@ def main():
                   damped=damped or args.isolate == "rate", sensitivity=args.sensitivity, small=args.small,
                   preview_steps=qp.preview_steps,
                   moving_resonance=args.moving_resonance, smooth=args.smooth, cycles=args.cycles, isolate=args.isolate,
+                  gyro_delay_ms=None if args.small else args.gyro_delay_ms,
                   plants={k: v.tolist() for k, v in plants.items()}, period_s=PERIOD,
                   holdout=str(args.holdout) if args.holdout else None,
                   damping=args.damping, end_weight=args.end_weight,

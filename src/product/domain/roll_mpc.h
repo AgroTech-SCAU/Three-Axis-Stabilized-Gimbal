@@ -41,6 +41,7 @@ typedef struct {
 typedef struct {
     float target, reference, previous, activity;
     float initial_dq, initial_speed, growth, last_change;
+    float load1, load2;
     uint8_t stage; /**< 0 无预报，1 至 3 等待响应，4 观测到跟随 */
     uint8_t tracking_ticks, quiet_ticks;
     bool freeze_offset;
