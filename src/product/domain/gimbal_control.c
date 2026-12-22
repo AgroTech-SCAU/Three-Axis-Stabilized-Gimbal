@@ -14,6 +14,10 @@ static bool gimbal_config_valid(const GimbalControlConfig* config);
 static void gimbal_encoder_limits(const GimbalAxisConfig* config, float* lower, float* upper);
 static float gimbal_error_correction(const GimbalAxisConfig* config, float error, float rate);
 static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalControlConfig* config, uint32_t elapsed_us);
+#ifdef GIMBAL_MPC_SOLVER
+static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig* config,
+                                const GimbalMotorFeedback* motor, float lower, float upper, float step);
+#endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
 static float gimbal_yaw_correction(GimbalControl* state, const GimbalControlConfig* config, uint32_t sample_us);
 #endif
@@ -65,6 +69,10 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         return GIMBAL_CONTROL_INVALID_PARAM;
     }
     memset(command, 0, sizeof(*command) * GIMBAL_AXIS_COUNT);
+#ifdef GIMBAL_MPC_SOLVER
+    state->roll.result = (RollSolution){ 0 };
+    state->roll.prepared = false;
+#endif
     GimbalKinematics model;
     GimbalControlStatus status = gimbal_validate(config, measurement, motor, now_us, &model);
     if(status != GIMBAL_CONTROL_OK) {
@@ -155,6 +163,11 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         uint32_t filter_us = elapsed > tuning->max_step_us ? tuning->max_step_us : elapsed;
         float filter_dt = filter_us * 1.0e-6f;
         float alpha = filter_dt / (tuning->goal_filter_s + filter_dt);
+#ifdef GIMBAL_MPC_SOLVER
+        if(i == GIMBAL_AXIS_ROLL && state->roll.mode == ROLL_ACTIVE && motor[i].target_cancelled) {
+            axis->filtered_goal = axis->command_base;
+        }
+#endif
         axis->filtered_goal += alpha * (goal - axis->filtered_goal);
         /* 高擎恢复时不一次补齐积压位移，滤波仍按原来的时间推进 */
         uint32_t step_us = filter_us;
@@ -164,6 +177,11 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         float step = tuning->max_speed * (step_us * 1.0e-6f);
         /* 硬件取消不消耗位置步长，沿用已更新的滤波目标和新鲜反馈 */
         if(!motor[i].target_cancelled) axis->command_base = axis->command;
+#ifdef GIMBAL_MPC_SOLVER
+        if(i == GIMBAL_AXIS_ROLL && state->roll.mode != ROLL_BASELINE) {
+            gimbal_prepare_roll(state, config, &motor[i], lower, upper, step);
+        }
+#endif
         float change = axis->filtered_goal - axis->command_base;
         axis->rate_limited = fabsf(change) > step;
         axis->command = axis->command_base + gimbal_clamp(change, -step, step);
@@ -172,6 +190,12 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
                                      fminf(upper, motor[i].position + tuning->max_correction));
         axis->last_command_us = now_us;
         axis->feedback_sequence = motor[i].sequence;
+#ifdef GIMBAL_MPC_SOLVER
+        if(i == GIMBAL_AXIS_ROLL && state->roll.mode != ROLL_BASELINE) {
+            state->roll.last_move = axis->command - axis->command_base;
+            if(state->roll.mode == ROLL_ACTIVE && !state->roll.prepared) axis->filtered_goal = axis->command;
+        }
+#endif
         command[i] = (GimbalMotorCommand){
             .position = axis->command,
             .speed = tuning->command_speed,
@@ -182,8 +206,42 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
     return GIMBAL_CONTROL_OK;
 }
 
+#ifdef GIMBAL_MPC_SOLVER
+void gimbal_control_apply_roll(GimbalControl* state, const GimbalControlConfig* config,
+                               RollSolution solution, GimbalMotorCommand* command) {
+    RollHistory* roll = &state->roll;
+    if(!roll->prepared) return;
+    roll->prepared = false;
+    const RollInput* p = &roll->input;
+    float request = p->base + solution.move;
+    float lower = fmaxf(p->lower, p->position - p->correction);
+    float upper = fminf(p->upper, p->position + p->correction);
+    /* 一个位置码以内的数值容差仅用于判解，提交前仍精确限幅 */
+    const float quantum = 0.000628319f;
+    if(solution.status == ROLL_SOLVED && (!isfinite(request) || fabsf(solution.move) > p->step + quantum ||
+       request < lower - quantum || request > upper + quantum)) solution.status = ROLL_OUT_OF_RANGE;
+    if(config->roll_budget_us && solution.elapsed_us > config->roll_budget_us) solution.status = ROLL_OVER_BUDGET;
+    roll->result = solution;
+    if(solution.status != ROLL_SOLVED) {
+        roll->mode = ROLL_BASELINE;
+        roll->valid = false;
+    }
+    else if(roll->mode == ROLL_ACTIVE) {
+        GimbalAxisState* axis = &state->axis[GIMBAL_AXIS_ROLL];
+        axis->rate_limited = fabsf(solution.move) >= p->step;
+        float step = gimbal_clamp(solution.move, -p->step, p->step);
+        axis->command = gimbal_clamp(p->base + step, lower, upper);
+        command->position = axis->filtered_goal = axis->command;
+        roll->last_move = axis->command - p->base;
+    }
+}
+#endif
+
 void gimbal_control_stop(GimbalControl* state) {
     if(state != NULL) {
+#ifdef GIMBAL_MPC_SOLVER
+        state->roll = (RollHistory){ 0 };
+#endif
         state->running = false;
         state->yaw_observation_valid = false;
         state->yaw_observed_rate = 0.0f;
@@ -353,6 +411,47 @@ static GimbalControlStatus gimbal_validate(const GimbalControlConfig* config, co
     }
     return GIMBAL_CONTROL_OK;
 }
+
+#ifdef GIMBAL_MPC_SOLVER
+/* 只准备本拍输入，求解与计时均由服务在 ROLL 提交前执行 */
+static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig* config,
+                                const GimbalMotorFeedback* motor, float lower, float upper, float step) {
+    RollHistory* roll = &state->roll;
+    GimbalAxisState* axis = &state->axis[GIMBAL_AXIS_ROLL];
+    uint32_t dt = motor->rx_timestamp_us - roll->rx_us;
+    bool continuous = roll->valid && !motor->target_cancelled && motor->sequence - roll->sequence == 1u &&
+                      dt >= 5000u && dt <= 15000u;
+    float dq = motor->position - roll->last_position;
+    roll->last_position = motor->position;
+    roll->sequence = motor->sequence;
+    roll->rx_us = motor->rx_timestamp_us;
+    roll->valid = true;
+#ifdef GIMBAL_ROLL_NOTCH
+    /* 台架专用，100 Hz 下 3.3 Hz、Q=0.42 的二阶陷波，只作用于推算的关节目标 */
+    if(!continuous) {
+        roll->x1 = roll->x2 = roll->y1 = roll->y2 = axis->command_base;
+        return;
+    }
+    float x = motor->position + axis->error;
+    float y = 0.79873609f * (x + roll->x2) - 1.56325578f * (roll->x1 - roll->y1) - 0.59747219f * roll->y2;
+    roll->x2 = roll->x1;
+    roll->x1 = x;
+    roll->y2 = roll->y1;
+    roll->y1 = y;
+    float error = y - motor->position;
+#else
+    if(!continuous) return;
+    float error = axis->error;
+#endif
+
+    const float correction = config->axis[GIMBAL_AXIS_ROLL].max_correction;
+    roll->input = (RollInput){
+        .dq = dq, .du = roll->last_move, .error = error, .position = motor->position,
+        .base = axis->command_base, .lower = lower, .upper = upper, .step = step, .correction = correction,
+    };
+    roll->prepared = true;
+}
+#endif
 
 static float gimbal_clamp(float value, float lower, float upper) {
     return fminf(fmaxf(value, lower), upper);

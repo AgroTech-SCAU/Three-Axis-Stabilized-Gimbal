@@ -96,6 +96,19 @@ static const char* bench_blocker;
 static const unsigned bench_degrees[] = { GIMBAL_BENCH_YAW_DEG, GIMBAL_BENCH_ROLL_DEG, GIMBAL_BENCH_PITCH_DEG };
 #endif
 
+#ifdef GIMBAL_MPC_SOLVER
+#ifndef GIMBAL_MPC_BENCH
+#error "The solver is only available in MpcBench"
+#endif
+static RollMode bench_next_mode;
+static struct {
+    RollMode requested;
+    uint32_t solves, peak_us, peak_iter, cancelled, rejected, skipped;
+    uint32_t duration[256]; /* 每桶 4 us，末桶也包含更长的求解 */
+    RollSolution failure;
+} bench_stats;
+#endif
+
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
 static bool gimbal_feedback_ready(void);
@@ -166,6 +179,9 @@ const struct GimbalInterface gimbal_interface = {
 
 GimbalStatus gimbal_init(const GimbalConfig* config) {
     if(config == NULL || config->ops == NULL || config->ops->process_motor_bus == NULL ||
+#ifdef GIMBAL_MPC_SOLVER
+       config->roll_solve == NULL ||
+#endif
        config->ops->submit_due_targets == NULL ||
        config->ops->read_motor == NULL || config->ops->set_motor_target == NULL ||
        config->ops->clear_motor_target == NULL || config->ops->set_motor_released == NULL ||
@@ -185,6 +201,10 @@ GimbalStatus gimbal_init(const GimbalConfig* config) {
         }
     }
     gimbal_config = *config;
+#ifdef GIMBAL_MPC_SOLVER
+    bench_next_mode = ROLL_BASELINE;
+    memset(&bench_stats, 0, sizeof(bench_stats));
+#endif
     memset(&gimbal_state, 0, sizeof(gimbal_state));
     memset(&measurement, 0, sizeof(measurement));
     memset(hold_position, 0, sizeof(hold_position));
@@ -413,6 +433,9 @@ static bool gimbal_all_motors_released(void) {
 }
 
 static void gimbal_enter_manual(void) {
+#ifdef GIMBAL_MPC_SOLVER
+    bench_next_mode = ROLL_BASELINE;
+#endif
     /* 先锁存禁能，清目标接口才不会发送当前位置保持 */
     for(unsigned i = 0u; i < GIMBAL_AXIS_COUNT; ++i) {
         gimbal_config.ops->set_motor_released((GimbalAxis)i, true);
@@ -539,6 +562,11 @@ static void gimbal_enter_run(void) {
         bench_origin[i] = gimbal_state.control.axis[i].target;
         bench_stationary_position[i] = gimbal_state.motor[i].position;
     }
+#endif
+#ifdef GIMBAL_MPC_SOLVER
+    memset(&bench_stats, 0, sizeof(bench_stats));
+    bench_stats.requested = gimbal_state.control.roll.mode = bench_next_mode;
+    bench_next_mode = ROLL_BASELINE;
 #endif
     log_info("RUN started");
 }
@@ -749,6 +777,9 @@ static void gimbal_set_fault(GimbalFault reason, GimbalAxis axis, bool latched) 
     gimbal_state.fault_axis = axis;
     gimbal_state.fault_latched = latched;
     gimbal_state.fault = reason != GIMBAL_FAULT_NONE;
+#ifdef GIMBAL_MPC_SOLVER
+    if(gimbal_state.fault) bench_next_mode = ROLL_BASELINE;
+#endif
     if(changed && !latched) {
         if(reason == GIMBAL_FAULT_NONE) {
             log_info("FAULT cleared");
@@ -942,10 +973,36 @@ static void gimbal_process_control(uint32_t now_us) {
         if(!command[axis].updated) {
             continue;
         }
+#ifdef GIMBAL_MPC_SOLVER
+        if(axis == GIMBAL_AXIS_ROLL && candidate.roll.prepared) {
+            RollSolution solution = gimbal_config.roll_solve(&candidate.roll.input);
+            gimbal_control_apply_roll(&candidate, &gimbal_config.control, solution, &command[axis]);
+        }
+#endif
         bool accepted = gimbal_config.ops->set_motor_target(axis, command[axis].position, command[axis].speed,
                                                             command[axis].timeout_ms);
         gimbal_trace_record(now_us, delay_now_us(), &measurement, gimbal_state.motor, &candidate, axis,
                             accepted ? TRACE_TARGET_ACCEPTED : TRACE_TARGET_REJECTED, command[axis].position);
+#ifdef GIMBAL_MPC_SOLVER
+        if(axis == GIMBAL_AXIS_ROLL) {
+            const RollSolution* s = &candidate.roll.result;
+            if(s->status != ROLL_IDLE) {
+                ++bench_stats.solves;
+                unsigned bin = s->elapsed_us / 4u;
+                ++bench_stats.duration[bin < 255u ? bin : 255u];
+                if(s->elapsed_us > bench_stats.peak_us) bench_stats.peak_us = s->elapsed_us;
+                if(s->iterations > bench_stats.peak_iter) bench_stats.peak_iter = s->iterations;
+                if(s->status != ROLL_SOLVED) bench_stats.failure = *s;
+            }
+            else if(bench_stats.requested != ROLL_BASELINE) ++bench_stats.skipped;
+            if(gimbal_state.motor[axis].target_cancelled) ++bench_stats.cancelled;
+            if(!accepted) {
+                ++bench_stats.rejected;
+                candidate.roll.valid = false;
+                candidate.roll.last_move = gimbal_state.control.roll.last_move;
+            }
+        }
+#endif
         if(accepted) {
             run_pending_mask &= (uint8_t)~(1u << axis);
         }
@@ -1079,6 +1136,53 @@ static const char* gimbal_bench_trial(const char* arg) {
 #endif
 
 static void gimbal_handle_console_line(void) {
+#ifdef GIMBAL_MPC_SOLVER
+    if(!strcmp(console_line, "bench replay") || !strcmp(console_line, "bench replay max")) {
+        if(!gimbal_state.manual || !gimbal_state.motors_released || gimbal_state.fault) {
+            log_info("BENCH rejected");
+            return;
+        }
+        /* 重放中位 +5° 首拍和主机达到迭代上限的饱和输入，不写入控制器或电机目标 */
+        bool saturated = !strcmp(console_line, "bench replay max");
+        const GimbalAxisConfig* cfg = &gimbal_config.control.axis[GIMBAL_AXIS_ROLL];
+        const RollInput input = {
+            .error = saturated ? 0.2f : 5.0f / GIMBAL_RAD_TO_DEG,
+            .step = cfg->max_speed * (saturated ? 0.009f : 0.010f),
+            .lower = cfg->min_angle, .upper = cfg->max_angle, .correction = cfg->max_correction,
+        };
+        RollSolution result = gimbal_config.roll_solve(&input);
+        log_info("REPLAY result=%u status=%d us=%lu iter=%lu", (unsigned)result.status, result.solver_status,
+                 (unsigned long)result.elapsed_us, (unsigned long)result.iterations);
+        return;
+    }
+    if(!strcmp(console_line, "bench a") || !strcmp(console_line, "bench shadow") || !strcmp(console_line, "bench b")) {
+        if(!gimbal_state.manual || !gimbal_state.motors_released || gimbal_state.fault ||
+           (!strcmp(console_line, "bench b") && !gimbal_config.control.roll_budget_us)) {
+            log_info("BENCH rejected");
+            return;
+        }
+        bench_next_mode = !strcmp(console_line, "bench a") ? ROLL_BASELINE :
+                          (!strcmp(console_line, "bench b") ? ROLL_ACTIVE : ROLL_SHADOW);
+        log_info("BENCH selected=%u", (unsigned)bench_next_mode);
+        return;
+    }
+    if(!strcmp(console_line, "bench stats")) {
+        unsigned count = 0, bin = 0;
+        if(bench_stats.solves) {
+            for(; bin < 255u; ++bin) {
+                count += bench_stats.duration[bin];
+                if(count >= bench_stats.solves - bench_stats.solves / 20u) break;
+            }
+        }
+        unsigned p95 = !bench_stats.solves ? 0u : bin == 255u ? bench_stats.peak_us : bin * 4u + 3u;
+        log_info("MPC mode=%u n=%lu p95_le_us=%u max_us=%lu iter=%lu fail=%u status=%d skip=%lu cancel=%lu reject=%lu",
+                 (unsigned)bench_stats.requested, (unsigned long)bench_stats.solves, p95,
+                 (unsigned long)bench_stats.peak_us, (unsigned long)bench_stats.peak_iter,
+                 (unsigned)bench_stats.failure.status, bench_stats.failure.solver_status,
+                 (unsigned long)bench_stats.skipped, (unsigned long)bench_stats.cancelled, (unsigned long)bench_stats.rejected);
+        return;
+    }
+#endif
 #ifdef GIMBAL_MPC_BENCH
     if(!strcmp(console_line, "bench")) {
         uint32_t still_ms = (delay_now_us() - bench_last_motion_us) / 1000u;

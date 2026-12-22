@@ -25,7 +25,7 @@ def snapshot(port):
     return data
 
 
-def capture(port, action, folder):
+def capture(port, action, folder, solver=False):
     # start 与 dump 分开打开串口，操作者独立决定何时触发和退出
     data = bytearray()
     path = folder / ("start.log" if action in ("yaw", "tilt") else action + ".log")
@@ -48,7 +48,9 @@ def capture(port, action, folder):
                 raise ValueError("未收到完整标记与结束帧")
             command(port, "timing")
             data.extend(receive(port, .45))
-
+            if solver:
+                command(port, "bench stats")
+                data.extend(receive(port, .45))
         else:
             command(port, "bench")
             data.extend(receive(port, .5))
@@ -86,6 +88,7 @@ def main():
     p.add_argument("folder", type=Path)
     p.add_argument("--port", required=True)
     p.add_argument("--serial", required=True, help="匹配调试器序列号")
+    p.add_argument("--solver", action="store_true", help="导出时附带求解统计")
     args = p.parse_args()
     import serial
     from serial.tools.list_ports import comports
@@ -97,7 +100,7 @@ def main():
         port.dtr = port.rts = False
         port.port = args.port
         port.open()
-        capture(port, args.action, args.folder)
+        capture(port, args.action, args.folder, args.solver)
 
 
 if __name__ == "__main__":

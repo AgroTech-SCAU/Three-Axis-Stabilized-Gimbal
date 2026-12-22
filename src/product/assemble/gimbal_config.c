@@ -1,4 +1,7 @@
 #include "gimbal_config.h"
+#ifdef GIMBAL_MPC_SOLVER
+#include "assemble_roll_mpc.h"
+#endif
 
 /* 关节工作范围以机械中位为零，单位 rad，所有启动方式共用 */
 #define YAW_LIMIT_RAD  2.094395102f  /**< ±120° */
@@ -83,7 +86,13 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
         .run_recovery_ms = 30u, /**< 保持 HT 60ms 有效门槛；等待时不算新目标，仍留足 Yaw 40ms 看门狗余量 */
         .status_period_ms = 1000u,
         .raw_log_period_ms = 100u,
+#ifdef GIMBAL_MPC_SOLVER
+        .roll_solve = assemble_roll_mpc_solve,
+#endif
         .control = {
+#ifdef GIMBAL_MPC_SOLVER
+            .roll_budget_us = GIMBAL_ROLL_BUDGET_US,
+#endif
             /* 用户确认：IMU 前X/左Y/上Z；三轴正向符合右手法则，中位反馈均为0
              * 沿用既有外Yaw(Z)-中Roll(X)-内Pitch(Y)机构模型
              * 反馈已为关节输出角，ratio=1；不重复除减速比，不将启动位置改写为零位

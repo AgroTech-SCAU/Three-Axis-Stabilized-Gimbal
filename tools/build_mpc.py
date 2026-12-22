@@ -15,8 +15,13 @@ def build():
     parser.add_argument("--source", choices=("Debug", "Release"), default="Release")
     for axis in ("roll", "pitch", "yaw"):
         parser.add_argument(f"--{axis}-deg", type=int, choices=(0, 3, 5), default=0, help="台架预设幅值，0 禁止位置预设")
+    parser.add_argument("--solver", action="store_true", help="编入由 roll_mpc.py 生成的求解器")
+    parser.add_argument("--budget-us", type=int, default=0, help="实测预算，0 只允许旁路")
+    parser.add_argument("--notch", action="store_true", help="只在 MPC 内抑制 3.3 Hz 的目标波动")
     parser.add_argument("--builder", type=Path)
     args = parser.parse_args()
+    if (args.budget_us or args.notch) and not args.solver:
+        parser.error("时间预算和陷波需要 --solver")
     os.chdir(ROOT)
     cfg = json.loads((Path("build") / args.source / "builder.params").read_text(encoding="utf-8-sig"))
     required = {"GIMBAL_MANUAL_BENCH", "GIMBAL_HT_FEEDBACK_PERIOD_MS=10u", "GIMBAL_ROLL_DAMPING_BENCH",
@@ -37,6 +42,20 @@ def build():
     for path in sorted(Path("src/product").rglob("*.c")):
         if path.as_posix() not in sources:
             cfg["sourceList"].append(path.as_posix())
+    if args.solver:
+        gen = Path("build/roll_qp")
+        if not (gen / "roll_model.h").is_file():
+            raise ValueError("缺少模型或求解器")
+        header = (gen / "roll_model.h").read_text(encoding="ascii")
+        if args.budget_us < 0 or (args.budget_us and '#define ROLL_MODEL_TAG "identified"' not in header):
+            raise ValueError("实机闭环需要通过留出验证的新机构板载模型和实际预算")
+        cfg["defines"].extend(["GIMBAL_MPC_SOLVER", f"GIMBAL_ROLL_BUDGET_US={args.budget_us}u"])
+        if args.notch:
+            cfg["defines"].append("GIMBAL_ROLL_NOTCH")
+        cfg["incDirs"].append(gen.as_posix())
+        if "#define ROLL_DIRECT " not in header:
+            cfg["incDirs"].extend(p.as_posix() for p in (gen / "inc/public", gen / "inc/private"))
+            cfg["sourceList"].extend(p.as_posix() for p in [gen / "workspace.c", *sorted((gen / "src").glob("*.c"))])
     compiler = Path(cfg["toolchainLocation"]) / "bin"
     os.environ["PATH"] = str(compiler) + os.pathsep + os.environ["PATH"]
     builder = args.builder or shutil.which("unify_builder") or (

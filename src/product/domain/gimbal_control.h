@@ -9,6 +9,9 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#ifdef GIMBAL_MPC_SOLVER
+#include "roll_mpc.h"
+#endif
 
 // ! ========================= 接 口 变 量 / Typedef 声 明 ========================= ! //
 
@@ -89,6 +92,9 @@ typedef struct {
 
 typedef struct {
     GimbalAxisConfig axis[GIMBAL_AXIS_COUNT];
+#ifdef GIMBAL_MPC_SOLVER
+    uint32_t roll_budget_us; /**< 0 仅供离线仿真和旁路测时 */
+#endif
     bool coordinates_confirmed;
     bool coupled_tilt;
     float min_cos_pitch;
@@ -136,6 +142,9 @@ typedef struct {
 
 typedef struct {
     GimbalAxisState axis[GIMBAL_AXIS_COUNT];
+#ifdef GIMBAL_MPC_SOLVER
+    RollHistory roll;
+#endif
     GimbalKinematics kinematics;
 #ifdef GIMBAL_YAW_DAMPING_BENCH
     uint32_t yaw_rate_us;   /**< 最后一次参与滤波的 IMU 样本时标 */
@@ -166,6 +175,11 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
                                           const GimbalMeasurement* measurement, const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT],
                                           uint32_t now_us, GimbalMotorCommand command[GIMBAL_AXIS_COUNT]);
 
+#ifdef GIMBAL_MPC_SOLVER
+/** @brief 仅对本拍已准备的 ROLL 求解结果调用一次，旁路或失败保留 R26 候选 */
+void gimbal_control_apply_roll(GimbalControl* state, const GimbalControlConfig* config,
+                               RollSolution solution, GimbalMotorCommand* command);
+#endif
 void gimbal_control_stop(GimbalControl* state);
 bool gimbal_control_kinematics(const GimbalControlConfig* config, const GimbalMeasurement* measurement,
                                const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us, GimbalKinematics* result);
