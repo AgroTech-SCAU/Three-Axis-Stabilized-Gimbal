@@ -1,0 +1,22 @@
+[INFO] TARGET manual; wait for green
+[INFO] GIMBAL MANUAL BENCH; wait for PA15
+[INFO] COORDINATES CONFIRMED
+[WARN] CONSOLE RX reset
+[INFO] HT discovery id=2 query sent; waiting first feedback
+[INFO] HT discovery id=8 query sent; waiting first feedback
+[INFO] MOTOR BUS verified by HT feedback; DM handshake released
+[ERROR] DM fault latched: code=0x09 disable=OK
+[WARN] FAULT reason=MOTOR_RELEASE id=UNKNOWN recovery=AUTO
+================ FRAME 000001 SUMMARY t=3475ms ================
+[SYS] state=MANUAL_WAIT run_ready=NO | run_block=IMU input=IMU coords=OK | fault=MOTOR_RELEASE stop_reason=NONE recovery=AUTO
+[IMU] CALIBRATING samples=62/2000 | still=1009ms learn=ON | T=20.62C RPY_deg=unavailable
+[MOTOR] Y#1 pos=1.66533rad(95.42deg) age=16ms | R#8 pos=-0.24693rad(-14.15deg) age=155ms | P#2 pos=0.00000rad(0.00deg) age=150ms | hold=OFF pending=NONE
+[LED] state=FAULT init=OK send=OK tx=4/4 err=0/0
+================ END FRAME 000001 ================
+[WARN] HT feedback stale id=8 age=201 ms; return to discovery
+================ FRAME 000002 SUMMARY t=4475ms ================
+[SYS] state=MANUAL_WAIT run_ready=NO | run_block=IMU input=IMU coords=OK | fault=MOTOR_RELEASE stop_reason=NONE recovery=AUTO
+[IMU] CALIBRATING samples=17/2000 | still=2009ms learn=ON | T=20.75C RPY_deg=unavailable
+[MOTOR] Y#1 pos=1.66800rad(95.57deg) age=97ms | R#8=WAIT age=NA | P#2=WAIT age=NA | hold=OFF pending=NONE
+[LED] state=FAULT init=OK send=OK tx=12/12 err=0/0
+================ END FRAME 000002 ================
