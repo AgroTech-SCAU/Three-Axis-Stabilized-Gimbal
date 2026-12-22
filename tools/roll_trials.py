@@ -46,15 +46,21 @@ def static_window(text):
 
 
 def marker(text):
-    found = re.findall(r"^trial,(\d+),(\d+),(\d+),(-?\d+),(-?\d+),(-?\d+)$", text, re.M)
+    found = re.findall(r"^(joint_)?trial,(\d+),(\d+),(\d+),(-?\d+),(-?\d+),(-?\d+)$", text, re.M)
     if len(found) != 1 or text.count("TRACE end") != 1:
         raise ValueError("需要一次独立、有标记的完整导出")
-    index, us, axis, initial, start, target = map(int, found[0])
+    joint = bool(found[0][0])
+    index, us, axis, initial, start, target = map(int, found[0][1:])
     if not 0 <= axis < len(AXES) or not 0 <= us <= MASK:
         raise ValueError("试次时标或轴号无效")
     ack = "TRACE YAW recording" if axis == 0 else "TRACE TILT recording"
     if text.count(ack) != 1 or not text.index(ack) < text.index("trial,") < text.index("TRACE count=") < text.index("TRACE end"):
         raise ValueError("启动回执、试次标记或导出顺序错误")
+    if joint:
+        if axis != 1:
+            raise ValueError("仅支持 ROLL 关节辨识")
+        return dict(trial=index, event_us=us, axis=AXES[axis], load_reference_deg=degrees(initial),
+                    joint_from_deg=degrees(start), joint_to_deg=degrees(target), direction=1)
     return dict(trial=index, event_us=us, axis=AXES[axis], initial_deg=degrees(initial),
                 start_deg=degrees(start), target_deg=degrees(target), direction=int(np.sign(target-start)))
 
@@ -99,18 +105,20 @@ def trial(path, text, stop_us=None):
     if len(part) < 2:
         raise ValueError("缺少试验轴数据")
     origin = meta["event_us"]
+    joint = "joint_from_deg" in meta
     points = []
     for r in part:
         # 参考值按控制时刻选择，姿态回到 IMU 采样时刻，二者可能跨过同一标记
-        goal = meta["target_deg"] if delta(r["ref_us"], origin) >= 0 else meta["start_deg"]
+        goal = (meta["load_reference_deg"] if joint else
+                meta["target_deg"] if delta(r["ref_us"], origin) >= 0 else meta["start_deg"])
         load = goal - degrees(r["error_urad"])
         points.append(dict(**r, time_s=delta(r["imu_us"], origin)*1e-6, target_deg=goal,
                            load_deg=load, encoder_deg=degrees(r["q_urad"]), request_deg=degrees(r["cmd_urad"])))
     t = np.array([p["time_s"] for p in points])
-    error = meta["target_deg"] - np.array([p["load_deg"] for p in points])
+    load = np.array([p["load_deg"] for p in points])
     skipped = sum(delta(b["rx_seq"], a["rx_seq"]) != 1 for a, b in zip(part, part[1:]))
     gaps = int(np.sum((np.diff(t) > .015) | (np.diff(t) <= 0)))
-    stat = dict(meta, test="step" if meta["direction"] else "disturbance", samples=len(t),
+    stat = dict(meta, test="joint" if joint else "step" if meta["direction"] else "disturbance", samples=len(t),
                 overwritten=overwritten, before_s=-t[0], after_s=t[-1], rejected=sum(not r["accepted"] for r in part),
                 cancelled=sum(r["previous_cancelled"] for r in part), gaps=gaps, sequence_gaps=skipped,
                 limited=sum(r["accepted"] and r["limited"] for r in part),
@@ -135,13 +143,24 @@ def trial(path, text, stop_us=None):
         return stat, points
     # 保持全部试次相同的观察时长，标记后最后 50 ms 留给传输和调度抖动
     span = (t >= 0.) & (t <= 2.45)
-    ts, e = t[span], error[span]
+    ts = t[span]
+    if joint:
+        if stop_us is not None:
+            raise ValueError("关节辨识不接受底座停止时刻")
+        q = np.array([p["encoder_deg"] for p in points])
+        before, end = (t >= -.2) & (t < 0), (t >= 2.25) & (t <= 2.45)
+        tail = (t >= 1) & (t <= 2.45)
+        stat.update(encoder_delta_deg=float(q[end].mean()-q[before].mean()),
+                    load_delta_deg=float(load[end].mean()-load[before].mean()),
+                    encoder_tail_pp_deg=float(np.ptp(q[tail])), load_tail_pp_deg=float(np.ptp(load[tail])))
+        return stat, points
+    e = meta["target_deg"]-load[span]
     if meta["direction"]:
         if stop_us is not None:
             raise ValueError("固定目标阶跃不接受底座停止时刻")
         start = 0.
         tq = np.array([delta(r["rx_us"], origin)*1e-6 for r in part])
-        stat.update(residual_motion(t, meta["target_deg"]-error, tq, np.array([r["encoder_deg"] for r in points]),
+        stat.update(residual_motion(t, load, tq, np.array([r["encoder_deg"] for r in points]),
                                     np.array([degrees(r["rate_urads"]) for r in part])))
     elif stop_us is not None:
         start = delta(stop_us, origin)*1e-6

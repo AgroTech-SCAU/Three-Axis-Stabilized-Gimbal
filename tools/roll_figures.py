@@ -105,6 +105,23 @@ def measured(root, rows):
     if "load_deg" not in rows[0]:
         raise ValueError("YAW 分段极值不能恢复逐拍响应")
     stats = read(root/"metrics.csv")
+    if any(r["test"] == "joint" for r in stats):
+        if not all(r["test"] == "joint" for r in stats):
+            raise ValueError("关节辨识与载荷定位需分别绘图")
+        fig, (ax,) = layout("ROLL  关节辨识   /   固定底座实测",
+                            rows[0]["group"]+"     ·     各通道减去触发前 200 ms 的均值", 1)
+        for i, trial in enumerate(stats):
+            part = [x for x in rows if x["log"] == trial["log"]]
+            t = np.array([float(x["time_s"]) for x in part])
+            for key, name, color in [("request_deg", "位置请求", GREEN), ("encoder_deg", "编码器", RED),
+                                     ("load_deg", "载荷 IMU", BLUE)]:
+                y = np.array([float(r[key]) for r in part])
+                ax.plot(t, y-y[(t >= -.2) & (t < 0)].mean(), color=color, lw=1.8, ls="--" if i else "-",
+                        label=name if not i else None)
+        ax.set(xlim=(-.2, 2.45), xlabel="相对触发时间 (s)", ylabel="角度变化 (°)")
+        ax.legend(loc="lower right", frameon=False, ncol=3)
+        save(fig, root/"joint.png", "本轮给定编码器位置，MPC 未输出位置请求     ·     本图不评价载荷绝对定位精度")
+        return
     if len(stats) == 1 and stats[0]["test"] == "step":
         r = stats[0]
         t = np.array([float(x["time_s"]) for x in rows])
@@ -139,7 +156,7 @@ def measured(root, rows):
     ax.set(xlabel="相对标记时间 (ms)", ylabel="载荷角变化 (°)")
     ax.legend(frameon=False, ncol=3)
     save(fig, root/"response.png", "虚线为目标，实线由目标和控制误差还原     ·     各次时间独立对齐")
-    group = [x for x in stats if x["quality"] == "ok" and x["settling"] == "settled" and x["reexit"] == "False"]
+    group = [x for x in stats if x["quality"] == "ok" and x.get("settling") == "settled" and x["reexit"] == "False"]
     targets = sorted({(r["axis"], round(float(r["target_deg"]), 3)) for r in group})
     for axis, target in targets:
         g = [r for r in group if (r["axis"], round(float(r["target_deg"]), 3)) == (axis, target)]
