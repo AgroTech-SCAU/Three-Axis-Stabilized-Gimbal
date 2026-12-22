@@ -85,10 +85,25 @@ static uint32_t yaw_tx_queued;
 static uint32_t yaw_tx_busy;
 static bool loop_clock_started;
 
+#ifdef GIMBAL_MPC_BENCH
+#if !defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH) || GIMBAL_HT_FEEDBACK_PERIOD_MS != 10u
+#error "MpcBench requires R26 manual startup and 10 ms feedback"
+#endif
+static float bench_origin[GIMBAL_AXIS_COUNT];
+static float bench_stationary_position[GIMBAL_AXIS_COUNT];
+static uint32_t bench_last_motion_us;
+static const char* bench_blocker;
+static const unsigned bench_degrees[] = { GIMBAL_BENCH_YAW_DEG, GIMBAL_BENCH_ROLL_DEG, GIMBAL_BENCH_PITCH_DEG };
+#endif
+
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
 static bool gimbal_feedback_ready(void);
 static bool gimbal_feedback_stationary(void);
+#ifdef GIMBAL_MPC_BENCH
+static void gimbal_bench_observe(uint32_t now_us);
+static const char* gimbal_bench_trial(const char* arg);
+#endif
 static bool gimbal_raw_imu_fresh(uint32_t now_us);
 static void gimbal_update_imu_health(AttitudeStatus status, uint32_t now_us);
 static void gimbal_update_prepare_fault(void);
@@ -302,6 +317,9 @@ void gimbal_process(void) {
     gimbal_trace_collect(now_us, &measurement, gimbal_state.motor, &gimbal_state.control);
     gimbal_trace_release_state(after_control_us, gimbal_state.manual,
                                gimbal_state.motors_released && !gimbal_state.fault && !gimbal_state.fault_latched);
+#ifdef GIMBAL_MPC_BENCH
+    gimbal_bench_observe(now_us);
+#endif
     gimbal_process_console();
     gimbal_write_telemetry(now_us);
     gimbal_trace_drain(after_control_us, gimbal_config.ops->write_console);
@@ -514,6 +532,14 @@ static void gimbal_enter_run(void) {
     run_wait_logged = false;
     last_run_good_ms = gimbal_state.now_ms;
     hold_captured = false;
+#ifdef GIMBAL_MPC_BENCH
+    bench_last_motion_us = now_us;
+    bench_blocker = "START";
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        bench_origin[i] = gimbal_state.control.axis[i].target;
+        bench_stationary_position[i] = gimbal_state.motor[i].position;
+    }
+#endif
     log_info("RUN started");
 }
 
@@ -990,7 +1016,84 @@ static void gimbal_process_console(void) {
     }
 }
 
+#ifdef GIMBAL_MPC_BENCH
+/* 仅台架试次使用，按位置变化判断静止，避免达妙单帧速度量化噪声反复清零计时 */
+static void gimbal_bench_observe(uint32_t now_us) {
+    const char* reason = NULL;
+    if(!gimbal_state.running || !gimbal_state.ready || !measurement.valid) reason = "STATE";
+    else {
+        static const char* const axis[] = { "YAW", "ROLL", "PITCH" };
+        for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+            float travel = (gimbal_state.motor[i].position - bench_stationary_position[i]) * gimbal_config.control.axis[i].ratio;
+            if(fabsf(travel) > 0.1f / GIMBAL_RAD_TO_DEG) reason = axis[i];
+            if(fabsf(measurement.gyro[i]) >= 0.05f) reason = "GYRO";
+        }
+    }
+    if(reason) {
+        bench_last_motion_us = now_us;
+        bench_blocker = reason;
+        for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) bench_stationary_position[i] = gimbal_state.motor[i].position;
+    }
+}
+
+/* 只接受本次接管零位及其两侧的固定预设，不积累偏移，不排队等待接管 */
+static const char* gimbal_bench_trial(const char* arg) {
+    const uint32_t us = delay_now_us();
+    if(!gimbal_state.running || !gimbal_state.ready || gimbal_state.fault || gimbal_state.run_waiting ||
+       !measurement.valid) return "STATE";
+    if(us - bench_last_motion_us < 300000u) return bench_blocker;
+    const char* names[] = { "yaw ", "roll ", "pitch " };
+    const float angles[] = { measurement.yaw, measurement.roll, measurement.pitch };
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        size_t length = strlen(names[i]);
+        if(strncmp(arg, names[i], length)) continue;
+        const char* preset = arg + length;
+        GimbalAxisState* axis = &gimbal_state.control.axis[i];
+        float target = axis->target;
+        if(strcmp(preset, "mark")) {
+            if(!bench_degrees[i]) return "DISABLED";
+            for(unsigned j = 0; j < GIMBAL_AXIS_COUNT; ++j) {
+                if(j != i && gimbal_state.control.axis[j].target != bench_origin[j]) return "OTHER_AXIS";
+            }
+            if(!strcmp(preset, "zero")) target = bench_origin[i];
+            else if(!strcmp(preset, "pos") || !strcmp(preset, "neg")) {
+                if(target != bench_origin[i]) return "NOT_CENTER";
+                target += (preset[0] == 'p' ? 1.0f : -1.0f) * (float)bench_degrees[i] / GIMBAL_RAD_TO_DEG;
+            }
+            else return "PRESET";
+            const GimbalAxisConfig* cfg = &gimbal_config.control.axis[i];
+            float joint = gimbal_state.control.kinematics.joint[i];
+            float travel = fabsf(target - angles[i]);
+            if(target == axis->target || !isfinite(travel) ||
+               travel > ((float)bench_degrees[i] + 1.0f) / GIMBAL_RAD_TO_DEG ||
+               joint - travel < cfg->min_angle || joint + travel > cfg->max_angle) return "RANGE";
+        }
+        if(!gimbal_trace_trial(us, (GimbalAxis)i, angles[i], axis->target, target)) return "TRACE";
+        axis->target = target;
+        bench_last_motion_us = us;
+        bench_blocker = "TRIAL";
+        return NULL;
+    }
+    return "AXIS";
+}
+#endif
+
 static void gimbal_handle_console_line(void) {
+#ifdef GIMBAL_MPC_BENCH
+    if(!strcmp(console_line, "bench")) {
+        uint32_t still_ms = (delay_now_us() - bench_last_motion_us) / 1000u;
+        log_info("BENCH manual preset_deg Y/R/P=%u/%u/%u still_ms=%lu gate=%s",
+                 bench_degrees[0], bench_degrees[1], bench_degrees[2], (unsigned long)still_ms,
+                 still_ms >= 300u ? "READY" : bench_blocker);
+        return;
+    }
+    if(!strncmp(console_line, "trial ", 6u)) {
+        const char* reason = gimbal_bench_trial(console_line + 6u);
+        if(reason) log_info("TRIAL rejected reason=%s", reason);
+        else log_info("TRIAL marked");
+        return;
+    }
+#endif
     if(strcmp(console_line, "status") == 0) {
         /* 显式查询立即回复，维持同一批串口命令的响应顺序 */
         gimbal_start_summary();

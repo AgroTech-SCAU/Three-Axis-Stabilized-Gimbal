@@ -96,6 +96,14 @@ static TraceWindow window;
 static unsigned head, count, cursor, remaining, summary;
 static uint32_t overwritten, last_drain_us;
 static bool recording, draining, header_pending, ht_mode, vib_mode, yaw_mode, tilt_mode;
+#ifdef GIMBAL_MPC_BENCH
+static struct {
+    uint32_t us, id;
+    GimbalAxis axis;
+    float initial, from, target;
+    bool marked, pending;
+} trial;
+#endif
 static bool yaw_pending;
 static YawRow yaw_current;
 
@@ -123,6 +131,9 @@ static int format_row(char* text, size_t size, const TraceRow* row);
 
 void gimbal_trace_reset(void) {
     trace_stop();
+#ifdef GIMBAL_MPC_BENCH
+    trial.marked = trial.pending = false;
+#endif
     head = count = cursor = remaining = summary = 0u;
     overwritten = last_drain_us = 0u;
     recording = draining = header_pending = ht_mode = vib_mode = yaw_mode = tilt_mode = yaw_pending = false;
@@ -150,6 +161,21 @@ void gimbal_trace_start_tilt(void) {
     tilt_mode = true;
     memset(window.tilt, 0, sizeof(window.tilt));
 }
+
+#ifdef GIMBAL_MPC_BENCH
+bool gimbal_trace_trial(uint32_t us, GimbalAxis axis, float initial, float from, float target) {
+    if(!recording || trial.marked) return false;
+    if(axis == GIMBAL_AXIS_YAW ? (!yaw_mode || count < 3u) : (!tilt_mode || count < 60u)) return false;
+    trial.us = us;
+    trial.axis = axis;
+    trial.initial = initial;
+    trial.from = from;
+    trial.target = target;
+    ++trial.id;
+    trial.marked = true;
+    return true;
+}
+#endif
 
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us) {
     gimbal_trace_start();
@@ -225,6 +251,14 @@ void gimbal_trace_record(uint32_t ref_us, uint32_t event_us, const GimbalMeasure
 void gimbal_trace_collect(uint32_t ref_us, const GimbalMeasurement* measurement, const GimbalMotorFeedback* motors,
                           const GimbalControl* control) {
     if(!recording) return;
+#ifdef GIMBAL_MPC_BENCH
+    if((trial.marked && (!control->running || ref_us - trial.us >= 2500000u)) ||
+       (yaw_mode && !control->running && (count || yaw_current.attempts))) {
+        if(yaw_mode && yaw_current.attempts) trace_yaw_close();
+        trace_stop();
+        return;
+    }
+#endif
     if(tilt_mode) {
         if(!control->running && (count || window.tilt[GIMBAL_AXIS_YAW].attempts)) trace_stop();
         return;
@@ -319,6 +353,9 @@ void gimbal_trace_freeze(void) {
     remaining = count;
     summary = 0u;
     header_pending = draining = true;
+#ifdef GIMBAL_MPC_BENCH
+    trial.pending = trial.marked;
+#endif
 }
 
 void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_t)) {
@@ -327,6 +364,16 @@ void gimbal_trace_drain(uint32_t now_us, bool (*write_line)(const char*, uint32_
     last_drain_us = now_us;
     char line[448];
     int length;
+#ifdef GIMBAL_MPC_BENCH
+    if(trial.pending) {
+        length = snprintf(line, sizeof(line), "trial,%lu,%lu,%u,%ld,%ld,%ld\r\n",
+                          (unsigned long)trial.id, (unsigned long)trial.us, (unsigned)trial.axis,
+                          trace_microradians(trial.initial), trace_microradians(trial.from),
+                          trace_microradians(trial.target));
+        if(length > 0 && (size_t)length < sizeof(line) && write_line(line, (uint32_t)length)) trial.pending = false;
+        return;
+    }
+#endif
     if(live) {
         /* 只在线发送最新完成段，串口忙时不追发积压，停采后仍可从环中重读 */
         const YawRow* latest = &storage.yaw[(head + TRACE_CAPACITY - 1u) % TRACE_CAPACITY];
