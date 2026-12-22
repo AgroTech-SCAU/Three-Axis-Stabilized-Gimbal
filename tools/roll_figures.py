@@ -1,0 +1,165 @@
+"""只读 roll_compare 或 roll_trials 输出，分别绘制仿真和台架测量图"""
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+plt.rcParams.update({"font.sans-serif": ["Microsoft YaHei", "Noto Sans CJK SC", "SimHei", "DejaVu Sans"],
+                     "axes.unicode_minus": False, "font.size": 12, "text.color": "#172F3F",
+                     "axes.labelcolor": "#334957", "xtick.color": "#405663", "ytick.color": "#405663",
+                     "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": "#BFCCCE"})
+BLUE, RED, GREEN = "#1A61AD", "#C3441D", "#097E6B"
+
+
+def read(path):
+    with path.open(encoding="utf-8-sig") as f:
+        return list(csv.DictReader(f))
+
+
+def layout(title, subtitle, count=2):
+    fig, axes = plt.subplots(1, count, figsize=(13.5, 6.7), squeeze=False)
+    fig.subplots_adjust(left=.083, right=.97, bottom=.175, top=.72, wspace=.24)
+    fig.text(.055, .88, title, fontsize=23, weight="bold")
+    fig.text(.056, .805, subtitle, fontsize=13, color="#46616D")
+    for ax in axes[0]:
+        ax.grid(True, axis="y", alpha=.19)
+        ax.set_axisbelow(True)
+    return fig, axes[0]
+
+
+def save(fig, name, note):
+    fig.text(.054, .035, note, fontsize=11, color="#44616B")
+    fig.savefig(name, dpi=160, facecolor="white")
+    plt.close(fig)
+
+
+def simulation(root, timeline):
+    cfg = json.loads((root/"summary.json").read_text(encoding="utf-8"))
+    if cfg.get("sensitivity"):
+        fig, (ax,) = layout("ROLL  5° 定位   /   附加二阶响应的仿真",
+                            "仅 MPC     ·     2.9、3.3、3.8 Hz 各取三组极点半径，分别附加 0 或 10 ms 指令延迟", 1)
+        cases = {}
+        for row in timeline:
+            if row["angle_deg"] == "5":
+                cases.setdefault((row["plant"], row["delay_ms"]), []).append(row)
+        for (name, delay), g in cases.items():
+            selected = (name, delay) == ("3.3Hz_0.963", "0")
+            ax.plot([float(r["time_s"])*1000 for r in g], [float(r["roll_deg"]) for r in g],
+                    color=RED if selected else BLUE, lw=2.3 if selected else 1, alpha=1 if selected else .24,
+                    zorder=3 if selected else 1, label="3.3 Hz，半径 0.963，无附加延迟" if selected else None)
+        ax.axhline(5, ls="--", color="#52787B", lw=1)
+        ax.set(xlim=(0, 1000), xlabel="时间 (ms)", ylabel="载荷横滚角 (°)")
+        ax.legend(frameon=False, loc="lower right")
+        save(fig, root/"sensitivity.png", "图中为 18 个正向算例，另有 18 个反向算例     ·     附加环节用于压力测试，尚未通过独立实测辨识")
+        return
+    case = "独立留出模型" if cfg["holdout"] else cfg["nominal"]
+    for test in ("step", "disturbance"):
+        step = test == "step"
+        title = "ROLL  5° 定位响应" if step else "ROLL  底座转动时的载荷误差"
+        note = "固定底座，目标从 0° 切到 +5°" if step else "底座在 240 ms 内转过 +5°，加减速各 60 ms，零时刻为底座停止"
+        fig, axes = layout(title+"   /   闭环仿真", case+"     ·     "+note)
+        for delay, ax in zip([0, 10], axes, strict=True):
+            ax.set_title(f"附加延迟 {delay} ms", loc="left", pad=10)
+            ax.axhline(5 if step else 0, color="#53737B", lw=1.2, ls="--")
+            if step:
+                ax.axhspan(4, 6, alpha=.07, color=GREEN)
+            else:
+                ax.axvline(0, ls=":", lw=1.3, color="#53737B")
+            for mode, color, label in [("A", BLUE, "R26"), ("B", RED, "ROLL MPC")]:
+                rows = [r for r in timeline if r["mode"] == mode and r["test"] == test and
+                        int(r["delay_ms"]) == delay and int(r["angle_deg"]) == 5 and
+                        (step or (r["move_ms"] == "240" and r["ramp_ms"] == "60"))]
+                ax.plot([float(x["time_s"])*1000 for x in rows],
+                        [float(x["roll_deg" if step else "error_deg"]) for x in rows],
+                        lw=2.5, label=label, color=color)
+            ax.set(xlim=(0, 350) if step else (-240, 210), xlabel="时间 (ms)",
+                   ylabel="载荷横滚角 (°)" if step else "目标角减载荷角 (°)")
+            if step:
+                ax.set_ylim(-.12, 6.2)
+            ax.legend(frameon=False, loc="lower right")
+        if not step:
+            lim = np.array([a.get_ylim() for a in axes])
+            for ax in axes:
+                ax.set_ylim(lim[:, 0].min(), lim[:, 1].max())
+        save(fig, root/(test+".png"), "两组分别闭环推进，10 ms 采样，编码器量化 0.036°     ·     仿真未计入实机求解耗时和 IMU 测量误差")
+
+
+def measured(root, rows):
+    if "YAW" in rows[0]:
+        fig, (ax,) = layout("三轴静止波动   /   板载 IMU", rows[0]["group"]+"     ·     各轴分别减去本窗口均值", 1)
+        for key, color in zip(("ROLL", "PITCH", "YAW"), (BLUE, GREEN, RED), strict=True):
+            y = np.array([float(r[key]) for r in rows])
+            ax.plot([float(r["time_s"]) for r in rows], y-y.mean(), color=color, lw=1.6,
+                    label=f"{key}    σ = {y.std():.4f}°")
+        ax.set(xlabel="时间 (s)", ylabel="角度偏差 (°)")
+        ax.legend(loc="upper center", frameon=False, ncol=3)
+        ax.margins(y=.23)
+        save(fig, root/"static.png", "约 10 Hz 同窗姿态估计     ·     仅反映窗口内波动，不评价绝对精度")
+        return
+    if "load_deg" not in rows[0]:
+        raise ValueError("YAW 分段极值不能恢复逐拍响应")
+    stats = read(root/"metrics.csv")
+    if len(stats) == 1 and stats[0]["test"] == "step":
+        r = stats[0]
+        t = np.array([float(x["time_s"]) for x in rows])
+        imu, joint, goal = [np.array([float(x[k]) for x in rows]) for k in ("load_deg", "encoder_deg", "target_deg")]
+        mask = (t > -.2) & (t < 0)
+        if not mask.any() or t[-1] < 2.45:
+            raise ValueError("阶跃前后覆盖不足")
+        fig, axes = layout(r["axis"]+"  定位后的角度波动   /   实机记录",
+                           rows[0]["group"]+"     ·     左图按目标生效时刻对齐，右图分别减去各自的阶跃前均值")
+        for ax, left, right in [(axes[0], -.1, 2.45), (axes[1], .35, 2.45)]:
+            ax.set(xlim=(left, right), xlabel="时间 (s)", ylabel="载荷角 (°)" if left < 0 else "角度变化 (°)")
+        axes[0].plot(t, goal, color=GREEN, lw=1.7, ls="--", label="目标")
+        axes[0].plot(t, imu, color=BLUE, lw=1.8, label="IMU")
+        axes[1].plot(t, imu-imu[mask].mean(), color=BLUE, lw=1.8, label="IMU")
+        axes[1].plot(t, joint-joint[mask].mean(), color=RED, lw=1.8, label="关节编码器")
+        late = (t >= .35) & (t <= 2.45)
+        values = np.r_[imu[late]-imu[mask].mean(), joint[late]-joint[mask].mean()]
+        margin = max(.08, np.ptp(values)*.2)
+        axes[1].set_ylim(values.min()-margin, values.max()+2*margin)
+        axes[0].legend(frameon=False, loc="lower right")
+        axes[1].legend(frameon=False, loc="upper right", ncol=2)
+        save(fig, root/"response.png", "相同主控时基，IMU 为板载姿态估计，编码器为关节相对角     ·     未接入独立测角设备")
+        return
+    fig, (ax,) = layout("载荷姿态与目标   /   板载 IMU", rows[0]["group"]+"     ·     以每次标记前的目标为零点", 1)
+    for i, m in enumerate(stats):
+        g = [p for p in rows if p["log"] == m["log"] and -.15 <= float(p["time_s"]) <= 2.45]
+        ts = [1000*float(p["time_s"]) for p in g]
+        color = (BLUE, RED, GREEN)[i % 3]
+        for key, style in (("target_deg", "--"), ("load_deg", "-")):
+            ax.plot(ts, [float(p[key])-float(m["start_deg"]) for p in g], style, color=color,
+                    label=f'{m["axis"]}  #{m["trial"]}  {m["quality"]}' if style == "-" else None)
+    ax.set(xlabel="相对标记时间 (ms)", ylabel="载荷角变化 (°)")
+    ax.legend(frameon=False, ncol=3)
+    save(fig, root/"response.png", "虚线为目标，实线由目标和控制误差还原     ·     各次时间独立对齐")
+    group = [x for x in stats if x["quality"] == "ok" and x["settling"] == "settled" and x["reexit"] == "False"]
+    targets = sorted({(r["axis"], round(float(r["target_deg"]), 3)) for r in group})
+    for axis, target in targets:
+        g = [r for r in group if (r["axis"], round(float(r["target_deg"]), 3)) == (axis, target)]
+        if {r["direction"] for r in g} != {"-1", "1"}:
+            continue
+        fig, (ax,) = layout(axis+" 双向重复定位   /   板载 IMU", f'同一目标 {target:g}°     ·     {rows[0]["group"]}', 1)
+        for direction, color in [("-1", BLUE), ("1", RED)]:
+            ys = [float(r["final_minus_target_deg"]) for r in g if r["direction"] == direction]
+            ax.scatter(range(1, len(ys)+1), ys, color=color, label="负向接近" if direction == "-1" else "正向接近")
+        ax.set(xlabel="同方向试次", ylabel="末段均值减目标 (°)")
+        ax.legend(frameon=False)
+        save(fig, root/f"repeat-{axis}-{target:g}.png", "按接近方向分组，保留每次结果，读数来自同一零位下的板载估计")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folders", nargs="+", type=Path)
+    for folder in parser.parse_args().folders:
+        timeline = read(folder/"timeline.csv")
+        if timeline[0].get("source") == "simulation":
+            simulation(folder, timeline)
+        else:
+            measured(folder, timeline)
