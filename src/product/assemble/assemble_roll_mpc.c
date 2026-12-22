@@ -15,6 +15,10 @@
 
 #define ROWS (ROLL_M * 2 + ROLL_N)
 
+#if defined(GIMBAL_ROLL_FOLLOW) && !defined(GIMBAL_ROLL_HOST)
+_Static_assert(ROLL_DIRECT == 1 && ROLL_PREVIEW_STEPS == GIMBAL_ROLL_FOLLOW, "Regenerate matching preview matrices");
+#endif
+
 #ifdef ROLL_DIRECT
 _Static_assert(ROLL_M == 3, "Regenerate the three-move controller");
 #else

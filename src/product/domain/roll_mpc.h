@@ -34,8 +34,11 @@ typedef struct {
 } RollSolution;
 
 #ifdef GIMBAL_ROLL_FOLLOW
-#if !defined(GIMBAL_ROLL_HOST) || !defined(GIMBAL_ROLL_RATE_DAMPING) || !defined(GIMBAL_ROLL_NOTCH)
-#error "ROLL disturbance preview requires the damped host simulation"
+#if !defined(GIMBAL_ROLL_RATE_DAMPING) || !defined(GIMBAL_ROLL_NOTCH) || !defined(GIMBAL_MPC_SOLVER)
+#error "ROLL disturbance preview requires the damped MPC"
+#endif
+#if !defined(GIMBAL_ROLL_HOST) && (!defined(GIMBAL_MPC_BENCH) || !defined(GIMBAL_MANUAL_BENCH) || GIMBAL_ROLL_FOLLOW != 6)
+#error "Board preview requires the six-step manual bench"
 #endif
 #define ROLL_FOLLOW_CONFIRMED 4u
 typedef struct {

@@ -277,6 +277,8 @@ class RollQP:
                 f'#define ROLL_OFFSET_GAIN {OFFSET_GAIN if self.offset else 0.:.9e}f\n'
                 f'#define ROLL_OFFSET_LIMIT {OFFSET_LIMIT:.9e}f\n'
                 f'#define ROLL_STEP {STEP:.9e}f\n' + matrix("roll_free", self.f) + matrix("roll_cost", self.linear))
+        if self.preview_steps:
+            data += f"#define ROLL_PREVIEW_STEPS {self.preview_steps}\n"
         if direct:
             # 预先求出每种自由变量组合的逆，固定分量对应的行列为零
             inverse = []
@@ -322,7 +324,8 @@ def main():
     gen.add_argument("--end-weight", type=float, default=6.)
     gen.add_argument("--direct", action="store_true", help="只生成三变量活动集法所需的常数矩阵")
     gen.add_argument("--iterations", type=int, default=100)
-    gen.add_argument("--out", type=Path, default=ROOT / "build/roll_qp")
+    gen.add_argument("--follow", type=int, choices=[6], help="生成独立台架用的六拍参考预报矩阵")
+    gen.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.action == "fit":
         if args.out.resolve() in {p.resolve() for p in args.train + args.check}:
@@ -334,8 +337,12 @@ def main():
         preview(args.log, args.out)
     else:
         model, tag, offset = select_model(args.model, args.old)
-        RollQP(model, args.weight, args.iterations, args.damping, args.end_weight, offset).generate(args.out, tag, args.direct)
-        print(tag, model, args.out)
+        if args.follow and not args.direct:
+            parser.error("六拍台架使用三变量活动集法，请指定 --direct")
+        dest = args.out or ROOT / ("build/roll_follow_qp" if args.follow else "build/roll_qp")
+        qp = RollQP(model, args.weight, args.iterations, args.damping, args.end_weight, offset, args.follow or 0)
+        qp.generate(dest, tag, args.direct)
+        print(tag, model, dest)
 
 
 if __name__ == "__main__":

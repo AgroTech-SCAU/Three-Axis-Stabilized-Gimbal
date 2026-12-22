@@ -104,6 +104,9 @@ static RollMode bench_next_mode;
 static struct {
     RollMode requested;
     uint32_t solves, peak_us, peak_iter, cancelled, rejected, skipped;
+#ifdef GIMBAL_ROLL_FOLLOW
+    uint32_t preview, confirmed, applied;
+#endif
     uint32_t duration[256]; /* 每桶 4 us，末桶也包含更长的求解 */
     RollSolution failure;
 } bench_stats;
@@ -993,6 +996,15 @@ static void gimbal_process_control(uint32_t now_us) {
                 if(s->elapsed_us > bench_stats.peak_us) bench_stats.peak_us = s->elapsed_us;
                 if(s->iterations > bench_stats.peak_iter) bench_stats.peak_iter = s->iterations;
                 if(s->status != ROLL_SOLVED) bench_stats.failure = *s;
+#ifdef GIMBAL_ROLL_FOLLOW
+                if(s->status == ROLL_SOLVED) {
+                    if(candidate.roll.input.drift != 0.0f) ++bench_stats.preview;
+                    if(candidate.roll.follow.stage == ROLL_FOLLOW_CONFIRMED) {
+                        ++bench_stats.confirmed;
+                        if(accepted && candidate.roll.mode == ROLL_ACTIVE) ++bench_stats.applied;
+                    }
+                }
+#endif
             }
             else if(bench_stats.requested != ROLL_BASELINE) ++bench_stats.skipped;
             if(gimbal_state.motor[axis].target_cancelled) ++bench_stats.cancelled;
@@ -1151,7 +1163,12 @@ static const char* gimbal_bench_trial(const char* arg) {
 
 static void gimbal_handle_console_line(void) {
 #ifdef GIMBAL_MPC_SOLVER
-    if(!strcmp(console_line, "bench replay") || !strcmp(console_line, "bench replay max")) {
+#ifdef GIMBAL_ROLL_FOLLOW
+    bool preview = !strcmp(console_line, "bench replay follow");
+#else
+    const bool preview = false;
+#endif
+    if(preview || !strcmp(console_line, "bench replay") || !strcmp(console_line, "bench replay max")) {
         if(!gimbal_state.manual || !gimbal_state.motors_released || gimbal_state.fault) {
             log_info("BENCH rejected");
             return;
@@ -1160,11 +1177,22 @@ static void gimbal_handle_console_line(void) {
         bool saturated = !strcmp(console_line, "bench replay max");
         const GimbalAxisConfig* cfg = &gimbal_config.control.axis[GIMBAL_AXIS_ROLL];
         const RollInput input = {
-            .error = saturated ? 0.2f : 5.0f / GIMBAL_RAD_TO_DEG,
+            .error = preview ? 0.0f : saturated ? 0.2f : 5.0f / GIMBAL_RAD_TO_DEG,
+#ifdef GIMBAL_ROLL_FOLLOW
+            .drift = preview ? 0.005f : 0.0f,
+#endif
             .step = cfg->max_speed * (saturated ? 0.009f : 0.010f),
             .lower = cfg->min_angle, .upper = cfg->max_angle, .correction = cfg->max_correction,
         };
         RollSolution result = gimbal_config.roll_solve(&input);
+#ifdef GIMBAL_ROLL_FOLLOW
+        if(preview) {
+            log_info("REPLAY follow=%u result=%u us=%lu iter=%lu move_urad=%ld", (unsigned)GIMBAL_ROLL_FOLLOW,
+                     (unsigned)result.status, (unsigned long)result.elapsed_us, (unsigned long)result.iterations,
+                     (long)lroundf(result.move * 1.0e6f));
+            return;
+        }
+#endif
         log_info("REPLAY result=%u status=%d us=%lu iter=%lu", (unsigned)result.status, result.solver_status,
                  (unsigned long)result.elapsed_us, (unsigned long)result.iterations);
         return;
@@ -1181,6 +1209,11 @@ static void gimbal_handle_console_line(void) {
         return;
     }
     if(!strcmp(console_line, "bench stats")) {
+#ifdef GIMBAL_ROLL_FOLLOW
+        log_info("FOLLOW steps=%u preview=%lu confirmed=%lu applied=%lu", (unsigned)GIMBAL_ROLL_FOLLOW,
+                 (unsigned long)bench_stats.preview, (unsigned long)bench_stats.confirmed,
+                 (unsigned long)bench_stats.applied);
+#endif
         unsigned count = 0, bin = 0;
         if(bench_stats.solves) {
             for(; bin < 255u; ++bin) {
@@ -1199,6 +1232,10 @@ static void gimbal_handle_console_line(void) {
 #endif
 #ifdef GIMBAL_MPC_BENCH
     if(!strcmp(console_line, "bench")) {
+#ifdef GIMBAL_ROLL_FOLLOW
+        log_info("FOLLOW steps=%u next=%u budget_us=%lu", (unsigned)GIMBAL_ROLL_FOLLOW,
+                 (unsigned)bench_next_mode, (unsigned long)gimbal_config.control.roll_budget_us);
+#endif
 #ifdef GIMBAL_ROLL_IDENTIFY
         log_info("BENCH joint=ROLL rise_us=%u delta_deg=1", GIMBAL_ROLL_ID_US);
 #endif
