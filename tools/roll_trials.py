@@ -125,7 +125,9 @@ def trial(path, text, stop_us=None):
                 run_waits=len(re.findall(r"\[WAIT\] reason=|state=RUN_WAIT\b", text)))
     for name, total in (totals or {}).items():
         stat[name.lower()+"_max_gap_us"] = total["max_gap_us"]
-    for record in re.findall(r"(?:MPC mode=|peak_us loop=|irq_peak_us can_rx=|yaw_mit queued=)[^\n]+", text):
+    # 试验前也可能读过计数，只使用冻结记录导出结束后的最终统计
+    _, _, final = text.partition("TRACE end")
+    for record in re.findall(r"(?:MPC mode=|peak_us loop=|irq_peak_us can_rx=|yaw_mit queued=)[^\n]+", final):
         for key, value in re.findall(r"(\w+)=(-?\d+)", record):
             stat["timing_"+key] = int(value)
     stat["quality"] = "ok"
@@ -135,6 +137,9 @@ def trial(path, text, stop_us=None):
         stat["quality"] = "truncated"
     elif gaps or skipped:
         stat["quality"] = "gap"
+    elif ("MPC mode=" in text or "BENCH selected=" in text) and not re.search(
+            r"\bMPC mode=[012] n=\d+ [^\n]+ fail=\d+ [^\n]+ reject=\d+\b", final):
+        stat["quality"] = "missing_stats"
     elif stat.get("timing_fail") or (stat.get("timing_mode") == 2 and not stat.get("timing_n")):
         stat["quality"] = "fallback"
     elif stat["rejected"] or stat["cancelled"] or stat["run_waits"]:

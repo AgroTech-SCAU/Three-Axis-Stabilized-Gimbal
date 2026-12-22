@@ -148,11 +148,18 @@ def measured(root, rows):
         mask = (t > -.2) & (t < 0)
         if not mask.any() or t[-1] < 2.45:
             raise ValueError("阶跃前后覆盖不足")
-        fig, axes = layout(r["axis"]+"  定位后的角度波动   /   实机记录",
-                           rows[0]["group"]+"     ·     左图按目标生效时刻对齐，右图分别减去各自的阶跃前均值")
+        subtitle = rows[0]["group"]+"     ·     左图按目标生效时刻对齐，右图分别减去各自的阶跃前均值"
+        if r.get("tight_ms") and r["tight_reexit"] == "False":
+            subtitle = (f'{rows[0]["group"]}     ·     ±0.2° 调节时间 {float(r["tight_ms"]):.0f} ms'
+                        f'     ·     超调 {float(r["overshoot_deg"]):.3f}°'
+                        f'     ·     末段峰峰值 {float(r["load_tail_pp_deg"]):.3f}°')
+        fig, axes = layout(r["axis"]+"  定位响应   /   实机记录", subtitle)
         for ax, left, right in [(axes[0], -.1, 2.45), (axes[1], .35, 2.45)]:
             ax.set(xlim=(left, right), xlabel="时间 (s)", ylabel="载荷角 (°)" if left < 0 else "角度变化 (°)")
         axes[0].plot(t, goal, color=GREEN, lw=1.7, ls="--", label="目标")
+        if r.get("tight_ms") and r["tight_reexit"] == "False":
+            axes[0].fill_between(t, goal-.2, goal+.2, where=t >= 0, color=GREEN, alpha=.07)
+            axes[0].axvline(float(r["tight_ms"])/1000, color=GREEN, lw=1.2, ls=":")
         axes[0].plot(t, imu, color=BLUE, lw=1.8, label="IMU")
         axes[1].plot(t, imu-imu[mask].mean(), color=BLUE, lw=1.8, label="IMU")
         axes[1].plot(t, joint-joint[mask].mean(), color=RED, lw=1.8, label="关节编码器")
@@ -162,7 +169,7 @@ def measured(root, rows):
         axes[1].set_ylim(values.min()-margin, values.max()+2*margin)
         axes[0].legend(frameon=False, loc="lower right")
         axes[1].legend(frameon=False, loc="upper right", ncol=2)
-        save(fig, root/"response.png", "相同主控时基，IMU 为板载姿态估计，编码器为关节相对角     ·     未接入独立测角设备")
+        save(fig, root/"response.png", "右图各通道减去触发前 200 ms 的均值     ·     IMU 为板载姿态估计，编码器为关节相对角，未接入独立测角设备")
         return
     fig, (ax,) = layout("载荷姿态与目标   /   板载 IMU", rows[0]["group"]+"     ·     以每次标记前的目标为零点", 1)
     for i, m in enumerate(stats):

@@ -50,7 +50,10 @@ def capture(port, action, folder, solver=False):
             data.extend(receive(port, .45))
             if solver:
                 command(port, "bench stats")
-                data.extend(receive(port, .45))
+                stats = receive(port, .55)
+                data.extend(stats)
+                if not re.search(rb"\bMPC mode=[012] n=\d+ [^\r\n]+ fail=\d+ [^\r\n]+ reject=\d+\r?\n", stats):
+                    raise ValueError("未收到本轮退出后的完整求解统计，保留导出记录供复核")
         else:
             command(port, "bench")
             data.extend(receive(port, .5))
