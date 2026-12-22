@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import time
 
+from analyze_tilt import read_trace
 from capture_ht import receive
 
 
@@ -25,7 +26,71 @@ def snapshot(port):
     return data
 
 
+def follow(port, path):
+    """保持同一串口会话，退出后先取求解统计，再读冻结的逐拍记录"""
+    if path.exists():
+        raise ValueError("请为每个试次保留独立文件")
+    data = bytearray()
+    try:
+        data.extend(snapshot(port))
+        command(port, "bench")
+        config = receive(port, .55)
+        data.extend(config)
+        if (not re.search(rb"FOLLOW steps=6 next=2 budget_us=[1-9]\d*", config)
+                or b"BENCH manual preset_deg Y/R/P=0/0/0" not in config):
+            raise ValueError("未确认六拍台架已选择 B，未开始采集")
+        command(port, "trace tilt")
+        ack = receive(port, .55)
+        data.extend(ack)
+        if b"TRACE TILT recording" not in ack or b"RUN started" in data or b"BOOT " in data:
+            raise ValueError("未确认本次手动状态下的采集回执")
+        print("已开始采集，仅记录下一次接管和退出", flush=True)
+        deadline = time.monotonic() + 180
+        last = time.monotonic()
+        while time.monotonic() < deadline:
+            part = receive(port, .15)
+            if part:
+                last = time.monotonic()
+                data.extend(part)
+            if time.monotonic() - last > 3 or b"BOOT " in data or b"[WARN] FAULT" in data:
+                raise ValueError("串口中断、重启或故障，停止采集")
+            start = data.find(b"RUN started")
+            if start < 0:
+                continue
+            if data.count(b"RUN started") != 1:
+                raise ValueError("检测到再次接管，不能关联首次统计")
+            if data.find(b"TARGET manual", start) >= 0 or data.find(b"[SYS] state=MANUAL ", start) >= 0:
+                break
+        else:
+            raise ValueError("未记录到完整接管和退出，采集超时不会切换模式")
+        command(port, "bench stats")
+        stats = receive(port, .55)
+        data.extend(stats)
+        data.extend(snapshot(port))
+        if data.count(b"RUN started") != 1 or b"BOOT " in data:
+            raise ValueError("导出前发生再次接管或重启")
+        command(port, "trace dump")
+        data.extend(receive(port, 12., b"TRACE end"))
+        data.extend(snapshot(port))
+    finally:
+        path.write_bytes(data)
+    _, _, totals = read_trace(path)
+    report = re.search(rb"MPC mode=2 n=(\d+) [^\r\n]+ fail=(\d+) status=-?\d+ skip=(\d+) cancel=\d+ reject=\d+", stats)
+    counts = re.search(rb"FOLLOW steps=6 preview=(\d+) confirmed=(\d+) applied=(\d+)", stats)
+    if (not totals or not report or not counts or data.count(b"RUN started") != 1 or b"BOOT " in data
+            or int(counts[1]) > int(report[1]) or not int(counts[3]) <= int(counts[2]) <= int(report[1])
+            or int(report[1]) + int(report[3]) != totals["ROLL"]["attempts"]):
+        raise ValueError("无法将 B 模式统计与首次接管的 ROLL 记录对应")
+    print(path, report[0].decode(), counts[0].decode(), flush=True)
+    if not int(report[1]) or int(report[2]):
+        raise ValueError("本轮未求解或发生回退，不能认定为完整的 MPC 闭环")
+    if not int(counts[1]):
+        print("没有非零预报，不能评估预报对跟随的影响")
+
+
 def capture(port, action, folder, solver=False):
+    if action == "follow":
+        return follow(port, folder / "follow.log")
     # start 与 dump 分开打开串口，操作者独立决定何时触发和退出
     data = bytearray()
     path = folder / ("start.log" if action in ("yaw", "tilt") else action + ".log")
@@ -87,7 +152,7 @@ def capture(port, action, folder, solver=False):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["raw", "tilt", "yaw", "dump"])
+    p.add_argument("action", choices=["raw", "tilt", "yaw", "dump", "follow"])
     p.add_argument("folder", type=Path)
     p.add_argument("--port", required=True)
     p.add_argument("--serial", required=True, help="匹配调试器序列号")
