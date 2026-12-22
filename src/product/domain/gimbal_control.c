@@ -454,6 +454,11 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     float y = 0.82619466f * (x + roll->x2) - 1.61699663f * (roll->x1 - roll->y1) - 0.65238932f * roll->y2;
     float seconds = (float)dt * 1.0e-6f;
     float damping = 0.020f * (axis->rate + dq / seconds);
+#if defined(GIMBAL_ROLL_HOST) && defined(GIMBAL_ROLL_ONLY_RATE)
+    y = x;
+#elif defined(GIMBAL_ROLL_HOST) && defined(GIMBAL_ROLL_ONLY_NOTCH)
+    damping = 0.0f;
+#endif
     roll->damping += seconds / (0.030f + seconds) * (damping - roll->damping);
 #else
     float y = 0.79873609f * (x + roll->x2) - 1.56325578f * (roll->x1 - roll->y1) - 0.59747219f * roll->y2;

@@ -14,7 +14,7 @@ import numpy as np
 from roll_mpc import ROOT, PERIOD, STEP, QUANTUM, LIMIT, RollQP, historical, select_model, estimate_offset
 
 
-def host(directory, notch=False, damped=False):
+def host(directory, notch=False, damped=False, isolate=None):
     lib = directory / ("roll.dll" if sys.platform == "win32" else "roll.so")
     defines = ("GIMBAL_MANUAL_BENCH GIMBAL_HT_FEEDBACK_PERIOD_MS=10u GIMBAL_HT_RESPONSE_BENCH "
                "GIMBAL_HT_SPEED_314_BENCH GIMBAL_YAW_DAMPING_BENCH GIMBAL_YAW_STIFFNESS_BENCH "
@@ -23,6 +23,8 @@ def host(directory, notch=False, damped=False):
         defines += " GIMBAL_ROLL_NOTCH"
     if damped:
         defines += " GIMBAL_ROLL_RATE_DAMPING"
+    if isolate:
+        defines += " GIMBAL_ROLL_ONLY_" + isolate.upper()
     includes = ["src/product/assemble", "src/product/domain", "src/product/service",
                 "src/components/device", directory, directory / "inc/public", directory / "inc/private"]
     generated = [] if "#define ROLL_DIRECT " in (directory/"roll_model.h").read_text() else [
@@ -83,7 +85,12 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
     peak_diff = 0.
     offset = 0.
     for k in range(1, ticks+(247 if small else 151)):
-        base = dll.roll_host_base(angle, ticks, ramp, k) if ticks else 0.
+        if ticks and not ramp:
+            # 五次曲线与原梯形速度的起停不同，控制器看不到轨迹类型和停止时刻
+            t = min(1., k/ticks)
+            base = angle*t**3*(10.-15.*t+6.*t**2)
+        else:
+            base = dll.roll_host_base(angle, ticks, ramp, k) if ticks else 0.
         if resonance:
             # 只做灵敏度分析，附加直流增益为 1 的二阶环节，不作为已辨识的结构模型
             freq, rho = resonance
@@ -150,17 +157,22 @@ def main():
     shaping = parser.add_mutually_exclusive_group()
     shaping.add_argument("--notch", action="store_true")
     shaping.add_argument("--damped", action="store_true")
+    shaping.add_argument("--isolate", choices=["notch", "rate"], help="单独保留原阻尼版的 Q=0.50 陷波或速率阻尼")
     suite = parser.add_mutually_exclusive_group()
     suite.add_argument("--sensitivity", action="store_true", help="附加 2.9–3.8 Hz 二阶响应，仅测试新模型的固定底座定位")
     suite.add_argument("--small", action="store_true", help="±1° 定位，扫描指令迟滞与陀螺延迟，另计 ±0.2° 调节时间")
+    suite.add_argument("--moving-resonance", action="store_true", help="在运动底座下扫描同一组二阶响应")
+    parser.add_argument("--smooth", action="store_true", help="仅比较底座五次曲线，使用另一批幅度和时长")
     parser.add_argument("--cross-check", action="store_true", help="逐拍对比 Python 双精度与 C 单精度首步")
     args = parser.parse_args()
+    if args.smooth and (args.sensitivity or args.small):
+        parser.error("--smooth 只适用于底座扰动")
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
     model, label, offset = select_model(args.model, args.old)
     qp = RollQP(model, args.weight, args.iterations, args.damping, args.end_weight, offset)
     qp.generate(out / "solver", label, args.direct)
-    dll = host(out / "solver", args.notch, args.damped)
+    dll = host(out / "solver", args.notch, args.damped or args.isolate, args.isolate)
     plants = historical()
     if args.model:
         plants[label] = model
@@ -175,12 +187,15 @@ def main():
              conditions
              for sign in (-1, 1) for r in (2, 6)]
     moves += [(math.radians(angle), 0, 0) for angle in (-5, 5, 0)]
+    if args.smooth:
+        moves = [(math.radians(amp*sign), n, 0) for sign in (-1, 1) for amp, n in
+                 [(4, 36), (9, 31), (13, 29), (16, 24), (19, 22), (22, 27)]]
     scores, curves = [], []
-    if args.sensitivity or args.small:
+    if args.sensitivity or args.small or args.moving_resonance:
         if args.holdout or not args.model:
             parser.error("灵敏度分析需要指定单一 --model，不能用 --holdout")
         plants = {f"{f:.1f}Hz_{r}": model for f in [2.9, 3.3, 3.8] for r in [.94, .963, .978]}
-        moves = [m for m in moves if not m[1] and m[0]]
+        moves = [m for m in moves if bool(m[1]) == args.moving_resonance and m[0]]
     if args.small:
         plants = {label: model, **plants}
         moves = [(math.radians(angle), 0, 0) for angle in (-1, 1)]
@@ -201,7 +216,7 @@ def main():
                     if profile:
                         info.update(play_deg=profile[0], gyro_delay_ms=profile[1]*10)
                     scores.append({**info, **score})
-                    if name == label or args.holdout or args.sensitivity or args.small:
+                    if name == label or args.holdout or resonance:
                         curves.extend([(*info.values(), *row) for row in trace])
     with (out/"metrics.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=scores[0])
@@ -212,8 +227,9 @@ def main():
         w.writerow([*info, "time_s", "error_deg", "roll_deg", "cmd_deg", "status", "iterations", "limited"])
         w.writerows(curves)
     report = dict(source="simulation", nominal=label, model=model.tolist(), weight=args.weight, offset=offset,
-                  solver="active-set" if args.direct else "OSQP", notch=args.notch or args.damped,
-                  damped=args.damped, sensitivity=args.sensitivity, small=args.small,
+                  solver="active-set" if args.direct else "OSQP", notch=args.notch or args.damped or args.isolate == "notch",
+                  damped=args.damped or args.isolate == "rate", sensitivity=args.sensitivity, small=args.small,
+                  moving_resonance=args.moving_resonance, smooth=args.smooth, isolate=args.isolate,
                   plants={k: v.tolist() for k, v in plants.items()}, period_s=PERIOD,
                   holdout=str(args.holdout) if args.holdout else None,
                   damping=args.damping, end_weight=args.end_weight,
@@ -233,7 +249,7 @@ def main():
                     result[field] = dict(zip(("median", "p95", "worst"), np.percentile(values, [50, 95, 100]).tolist()))
             report[f"{test}_{mode}"] = result
     (out/"summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    suite = f"{len(scores)} sensitivity cases" if args.sensitivity or args.small else f"{len(scores)//2} paired cases"
+    suite = f"{len(scores)} sensitivity cases" if args.sensitivity or args.small or args.moving_resonance else f"{len(scores)//2} paired cases"
     print(f"{suite}, failures={report['failures']}, max_diff_codes={report['peak_codes']}")
     if report["failures"] or (report["peak_codes"] or 0) > 1:
         raise SystemExit(1)
