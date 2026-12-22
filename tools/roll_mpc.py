@@ -98,35 +98,48 @@ def validate(blocks, coeff, horizon):
 
 
 def fit(train, check, dest):
-    # 相同内容的不同副本也不得跨组
+    # 直接核对反馈和请求序列，不受回执、状态打印或导出文件名影响
     seen = set()
     marked = True
+    groups = []
     for path in train + check:
         data = path.read_text(encoding="utf-8-sig", errors="replace")
-        if "BOOT gimbal-" in data or "SAFE_STOP" in data:
+        if "BOOT gimbal-" in data or "SAFE_STOP" in data or re.search(r"\bfault=(?!NONE)\w+", data):
             raise ValueError("试次中出现重启或故障，请拆分并核对有效窗口")
-        # 同一冻结窗口多次导出，首尾的状态日志可能不同
-        raw = data if path.suffix.lower() == ".csv" else data.partition("TRACE count=")[2].partition("TRACE end")[0]
-        if raw in seen:
+        blocks = list(segments(path))
+        if not blocks:
+            raise ValueError(f"{path} 没有连续的反馈与请求")
+        signature = tuple(b.tobytes() for b in blocks)
+        if signature in seen:
             raise ValueError("辨识和验证必须使用不同试次")
-        seen.add(raw)
+        seen.add(signature)
+        groups.append(blocks)
         marks = re.findall(r"^trial,\d+,(\d+),1,-?\d+,-?\d+,-?\d+$", data, re.M)
         if len(marks) != 1 or data.count("TRACE TILT recording") != 1 or path.suffix.lower() == ".csv":
             marked = False
         else:
             samples = [r for r in read_trace(path)[0] if r["axis"] == 1]
             event = int(marks[0])
-            marked &= bool(samples and delta(samples[0]["imu_us"], event) <= -200000 and
-                           delta(samples[-1]["imu_us"], event) >= 2450000)
-    x, design = identify(block for p in train for block in segments(p))
-    blocks = [b for p in check for b in segments(p)]
+            marked &= bool(data.count("TRACE end") == 1 and
+                           data.index("TRACE TILT recording") < data.index("trial,") < data.index("TRACE count=") and
+                           len(blocks) == 1 and len(blocks[0]) == len(samples) and
+                           delta(samples[0]["imu_us"], event) <= -200000 and
+                           delta(samples[-1]["imu_us"], event) >= 2450000 and
+                           all(0 < delta(b["imu_us"], a["imu_us"]) <= 15000
+                               for a, b in zip(samples, samples[1:])))
+    x, design = identify(block for group in groups[:len(train)] for block in group)
+    validation = groups[len(train):]
+    blocks = [b for group in validation for b in group]
     cases = dict(new=x, hold=np.zeros(4), **historical())
     scores = {str(n*10): {name: validate(blocks, v, n) for name, v in cases.items()} for n in (5, 10)}
     poles = np.roots([1, -(1+x[0]-x[1]), x[0]])
+    # 每个留出试次都要胜过保持当前位置，避免长记录掩盖某个方向失效
+    individual = [{str(n*10): {k: validate(group, cases[k], n) for k in ("new", "hold")}
+                   for n in (5, 10)} for group in validation]
     useful = max(abs(poles)) < 1 and all(
-        s["new"]["rmse_deg"] < s["hold"]["rmse_deg"] for s in scores.values())
+        s["new"]["rmse_deg"] < s["hold"]["rmse_deg"] for trial in individual for s in trial.values())
     result = dict(model=x.tolist(), train=list(map(str, train)), check=list(map(str, check)),
-                  design=design, scores_ms=scores, max_pole=float(max(abs(poles))),
+                  design=design, scores_ms=scores, trials_ms=individual, max_pole=float(max(abs(poles))),
                   predictive=bool(useful), marked=marked,
                   wire_only=any(p.suffix.lower() == ".csv" for p in train+check))
     dest.parent.mkdir(parents=True, exist_ok=True)
