@@ -21,6 +21,9 @@ typedef enum {
 typedef struct {
     float dq, du, error, position, base, step, lower, upper, correction;
     float offset; /**< 仅用于预测关节响应，不移动请求和机械限位的基准 */
+#ifdef GIMBAL_ROLL_FOLLOW
+    float drift; /**< 推算的关节参考每个标称周期的变化量 rad */
+#endif
 } RollInput;
 
 typedef struct {
@@ -30,11 +33,28 @@ typedef struct {
     float move;
 } RollSolution;
 
+#ifdef GIMBAL_ROLL_FOLLOW
+#if !defined(GIMBAL_ROLL_HOST) || !defined(GIMBAL_ROLL_RATE_DAMPING) || !defined(GIMBAL_ROLL_NOTCH)
+#error "ROLL disturbance preview requires the damped host simulation"
+#endif
+#define ROLL_FOLLOW_CONFIRMED 4u
+typedef struct {
+    float target, reference, previous, activity;
+    float initial_dq, initial_speed, growth, last_change;
+    uint8_t stage; /**< 0 无预报，1 至 3 等待响应，4 观测到跟随 */
+    uint8_t tracking_ticks, quiet_ticks;
+    bool freeze_offset;
+} RollFollow;
+#endif
+
 typedef struct {
     RollMode mode;
     RollInput input;
     RollSolution result;
     float last_position, last_move;
+#ifdef GIMBAL_ROLL_FOLLOW
+    RollFollow follow;
+#endif
 #ifdef GIMBAL_ROLL_NOTCH
     float x1, x2, y1, y2;
 #ifdef GIMBAL_ROLL_RATE_DAMPING

@@ -20,6 +20,9 @@ static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalCont
 #ifdef GIMBAL_MPC_SOLVER
 static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig* config,
                                 const GimbalMotorFeedback* motor, float lower, float upper, float step);
+#ifdef GIMBAL_ROLL_FOLLOW
+static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis, float x, float dq, float seconds, float max_drift);
+#endif
 #endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
 static float gimbal_yaw_correction(GimbalControl* state, const GimbalControlConfig* config, uint32_t sample_us);
@@ -424,6 +427,72 @@ static GimbalControlStatus gimbal_validate(const GimbalControlConfig* config, co
     return GIMBAL_CONTROL_OK;
 }
 
+#ifdef GIMBAL_ROLL_FOLLOW
+/* 刚性近似下 q + 误差等于目标减底座角，目标变化时不外推，所有增量归一到 10 ms */
+static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis, float x, float dq, float seconds, float max_drift) {
+    RollFollow* f = &roll->follow;
+    const float code = 0.000628319f;
+    const float scale = 0.010f / seconds;
+    float drift = gimbal_wrap(x - f->reference) * scale;
+    float speed = fabsf(drift);
+    float joint = dq * scale;
+    float gyro = 0.010f * axis->rate;
+    float load = joint - drift;
+    float growth = speed - fabsf(f->previous);
+    float change = drift - f->previous;
+    bool steady = speed > 5.0f * code && fabsf(change) < fmaxf(2.0f * code, 0.30f * speed);
+    if(axis->target != f->target) {
+        *f = (RollFollow){ .target = axis->target, .reference = x };
+        return 0.0f;
+    }
+    /* 持续跟随后允许平滑换向，过零不外推，连续四拍不足一码则结束 */
+    f->quiet_ticks = speed <= code && f->stage == ROLL_FOLLOW_CONFIRMED ? f->quiet_ticks + 1u : 0u;
+    bool smooth = f->tracking_ticks >= 3 && f->quiet_ticks < 4 &&
+                  fabsf(change) < 11.0f * code && fabsf(change - f->last_change) < 5.0f * code;
+    /* 固定底座回摆时融合角会滞后，载荷角变化与角速率不相符时不作外推 */
+    bool consistent = fabsf(load - gyro) <= fmaxf(2.0f * code, 0.5f * fabsf(load));
+    if(!consistent || speed > max_drift + code) {
+        f->stage = 0;
+    }
+    else if(!f->stage) {
+        /* 起步时推算的外部运动应明显大于关节运动与近期指令变化 */
+        if(!f->freeze_offset && steady && fmaxf(f->activity, fabsf(joint)) < 0.5f * speed) {
+            f->growth = fmaxf(0.0f, growth);
+            f->initial_dq = joint;
+            f->initial_speed = speed;
+            f->stage = 1;
+        }
+    }
+    else if(!smooth && (drift * f->previous <= 0.0f || speed <= code || growth >= f->growth + 2.0f * code)) {
+        f->stage = 0;
+    }
+    else {
+        /* 初期保留陷波，关节加速且载荷朝补偿方向的增量也有变化，才认可刚性近似 */
+        if(f->stage < ROLL_FOLLOW_CONFIRMED) {
+            float response = (joint - f->initial_dq) * copysignf(1.0f, drift);
+            float load_response = response - (speed - f->initial_speed);
+            bool tracking = response > 4.5f * code && load_response > 2.0f * code;
+            /* 两拍后核对关节与载荷，允许一拍额外的指令延迟 */
+            if(!steady) f->stage = 0;
+            else if(f->stage >= 2 && tracking) f->stage = ROLL_FOLLOW_CONFIRMED;
+            else if(f->stage < 3) ++f->stage;
+            else f->stage = 0;
+        }
+        /* 不让关节自身的加速不断抬高下一拍允许的外部增速 */
+        f->growth = fminf(f->growth, fmaxf(0.0f, growth) + 0.5f * code);
+    }
+    float activity = fabsf(roll->last_move) * scale + fabsf(joint) + fabsf(gyro);
+    f->activity += seconds / (0.090f + seconds) * (activity - f->activity);
+    if(f->stage != ROLL_FOLLOW_CONFIRMED) f->tracking_ticks = 0;
+    else if(f->tracking_ticks < 3) ++f->tracking_ticks;
+    f->freeze_offset = f->stage || (f->freeze_offset && f->activity > 2.0f * code);
+    f->last_change = change;
+    f->previous = drift;
+    f->reference = x;
+    return f->stage && speed > code ? gimbal_clamp(drift, -max_drift, max_drift) : 0.0f;
+}
+#endif
+
 #ifdef GIMBAL_MPC_SOLVER
 /* 只准备本拍输入，求解与计时均由服务在 ROLL 提交前执行 */
 static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig* config,
@@ -443,6 +512,10 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     /* 台架专用，100 Hz 下的 3.3 Hz 陷波只作用于推算的关节目标 */
     if(!continuous) {
         roll->x1 = roll->x2 = roll->y1 = roll->y2 = axis->command_base;
+#ifdef GIMBAL_ROLL_FOLLOW
+        roll->follow = (RollFollow){ .target = axis->target, .reference = motor->position + axis->error };
+        roll->input.drift = 0.0f;
+#endif
 #ifdef GIMBAL_ROLL_RATE_DAMPING
         roll->damping = 0.0f;
 #endif
@@ -453,6 +526,15 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     /* Q=0.50，单独平滑载荷和关节速率的阻尼项，避免对阶跃目标求导 */
     float y = 0.82619466f * (x + roll->x2) - 1.61699663f * (roll->x1 - roll->y1) - 0.65238932f * roll->y2;
     float seconds = (float)dt * 1.0e-6f;
+#ifdef GIMBAL_ROLL_FOLLOW
+    float max_drift = config->axis[GIMBAL_AXIS_ROLL].max_speed * 0.010f;
+    float drift = gimbal_roll_preview(roll, axis, x, dq, seconds, max_drift);
+    if(roll->follow.stage == ROLL_FOLLOW_CONFIRMED) {
+        /* 同步历史，减速退出后陷波从当前参考继续，保留速率阻尼 */
+        y = x;
+        roll->y1 = roll->x1;
+    }
+#endif
     float damping = 0.020f * (axis->rate + dq / seconds);
 #if defined(GIMBAL_ROLL_HOST) && defined(GIMBAL_ROLL_ONLY_RATE)
     y = x;
@@ -480,7 +562,14 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     /* 前一拍请求已经确认，慢变偏差只修正预测，连续性中断后重新估计 */
     float offset = roll->input.offset;
     offset += config->roll_offset_gain * (axis->command_base - motor->position - offset);
+#ifdef GIMBAL_ROLL_FOLLOW
+    /* 跟随与制动时请求和关节位置的动态差值不作为静态偏差 */
+    if(roll->follow.freeze_offset) offset = roll->input.offset;
+#endif
     roll->input = (RollInput){
+#ifdef GIMBAL_ROLL_FOLLOW
+        .drift = drift,
+#endif
         .dq = dq, .du = roll->last_move, .error = error, .position = motor->position,
         .base = axis->command_base, .lower = lower, .upper = upper, .step = step, .correction = correction,
         .offset = gimbal_clamp(offset, -config->roll_offset_limit, config->roll_offset_limit),

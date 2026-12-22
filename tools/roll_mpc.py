@@ -209,7 +209,7 @@ def prediction(model):
 
 class RollQP:
     """增量按标称周期允许的最大步长归一化，板端复用相同常数矩阵"""
-    def __init__(self, model, weight, iterations=100, damping=10.0, end_weight=6.0, offset=False):
+    def __init__(self, model, weight, iterations=100, damping=10.0, end_weight=6.0, offset=False, preview_steps=0):
         if not math.isfinite(weight) or weight <= 0:
             raise ValueError("增量权重必须为正")
         self.f, self.g = prediction(model)
@@ -223,6 +223,15 @@ class RollQP:
         h = self.g.T @ (weights*self.g) + weight*np.eye(M) + damping*dg.T@dg
         self.h = h
         self.linear = self.g.T @ (weights*np.c_[self.f, -np.ones(N)]) + damping*dg.T@np.c_[df, np.zeros(N)]
+        if not 0 <= preview_steps <= N:
+            raise ValueError("扰动外推步数超出预测时域")
+        self.preview_steps = preview_steps
+        if preview_steps:
+            # 仅改变未来参考，惯性与幅值约束仍在关节坐标下计算
+            horizon = np.minimum(np.arange(1, N+1), preview_steps)
+            self.linear = np.c_[self.linear, -self.g.T @ (weights[:, 0]*horizon)]
+            self.weights = weights[:, 0]
+            self.rate_cost = damping*dg.T@df
         a = np.vstack((np.eye(M), np.tril(np.ones((M, M))), self.g))
         self.solver = osqp.OSQP()
         self.solver.setup(P=sparse.csc_matrix(np.triu(h)), q=np.zeros(M), A=sparse.csc_matrix(a),
@@ -230,9 +239,16 @@ class RollQP:
                           warm_starting=False, polishing=False, max_iter=iterations, check_termination=5,
                           eps_abs=1e-4, eps_rel=1e-4)
 
-    def solve(self, x, error, q, base, step=STEP):
+    def solve(self, x, error, q, base, step=STEP, drift=0.):
         free = self.f @ x + q
-        linear = self.linear @ np.r_[x, error] / STEP
+        if self.preview_steps:
+            # 双精度对照直接构造各拍参考，独立于写给 C 的合并代价矩阵
+            target = np.full(N, error, dtype=float)
+            target[:self.preview_steps] += np.arange(1, self.preview_steps+1)*drift
+            target[self.preview_steps:] = target[self.preview_steps-1]
+            linear = (self.g.T @ (self.weights*(self.f @ x-target)) + self.rate_cost @ x) / STEP
+        else:
+            linear = self.linear @ np.r_[x, error] / STEP
         radius = np.r_[step, np.full(M-1, STEP), np.full(M, LIMIT), np.full(N, LIMIT)]
         centers = np.r_[np.zeros(M), np.full(M, base), free]
         lo, hi = -radius-centers, radius-centers

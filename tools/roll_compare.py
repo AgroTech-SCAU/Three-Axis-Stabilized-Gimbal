@@ -11,10 +11,10 @@ import sys
 
 import numpy as np
 
-from roll_mpc import ROOT, PERIOD, STEP, QUANTUM, LIMIT, RollQP, historical, select_model, estimate_offset
+from roll_mpc import ROOT, PERIOD, STEP, QUANTUM, LIMIT, N, RollQP, historical, select_model, estimate_offset
 
 
-def host(directory, notch=False, damped=False, isolate=None):
+def host(directory, notch=False, damped=False, isolate=None, follow=False):
     lib = directory / ("roll.dll" if sys.platform == "win32" else "roll.so")
     defines = ("GIMBAL_MANUAL_BENCH GIMBAL_HT_FEEDBACK_PERIOD_MS=10u GIMBAL_HT_RESPONSE_BENCH "
                "GIMBAL_HT_SPEED_314_BENCH GIMBAL_YAW_DAMPING_BENCH GIMBAL_YAW_STIFFNESS_BENCH "
@@ -25,6 +25,8 @@ def host(directory, notch=False, damped=False, isolate=None):
         defines += " GIMBAL_ROLL_RATE_DAMPING"
     if isolate:
         defines += " GIMBAL_ROLL_ONLY_" + isolate.upper()
+    if follow:
+        defines += " GIMBAL_ROLL_FOLLOW"
     includes = ["src/product/assemble", "src/product/domain", "src/product/service",
                 "src/components/device", directory, directory / "inc/public", directory / "inc/private"]
     generated = [] if "#define ROLL_DIRECT " in (directory/"roll_model.h").read_text() else [
@@ -39,6 +41,9 @@ def host(directory, notch=False, damped=False, isolate=None):
     dll.roll_host_step.argtypes = [ct.c_uint32, *([ct.c_float]*4), ct.c_int, ct.POINTER(ct.c_float)]
     dll.roll_host_base.argtypes = [ct.c_double, ct.c_int, ct.c_int, ct.c_int]
     dll.roll_host_base.restype = ct.c_double
+    if follow:
+        dll.roll_host_preview.argtypes = [ct.POINTER(ct.c_float)]
+        dll.roll_host_preview.restype = None
     return dll
 
 
@@ -66,7 +71,7 @@ def metrics(t, error, direction, duration=0.5, band=1.0):
                 settle_ms=settle, reexit=bool(reexit), end_error_deg=float(e[t >= t[-1]-0.2].mean()))
 
 
-def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, small=None):
+def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, small=None, cycles=False):
     angle, ticks, ramp = move
     a, b, c, d = plant
     q = dq = u = du = last = prev = prev_q = prev_move = 0.
@@ -74,6 +79,7 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
     play = 0.
     rate_history = [0., 0., 0.]
     out = (ct.c_float*7)()
+    preview = (ct.c_float*3)() if hasattr(dll, "roll_host_preview") else None
     if not dll.roll_host_start(mode):
         raise ValueError("控制器启动失败")
     # 台架只允许静止 300 ms 后触发，提前建立反馈历史，阶跃首拍也由所选控制器计算
@@ -85,7 +91,10 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
     peak_diff = 0.
     offset = 0.
     for k in range(1, ticks+(247 if small else 151)):
-        if ticks and not ramp:
+        if cycles:
+            # 从零向负方向出发，整四周期后回零，最后半程方向与 angle 一致
+            base = angle*.5*(math.cos(8*math.pi*k/ticks)-1.) if k < ticks else 0.
+        elif ticks and not ramp:
             # 五次曲线与原梯形速度的起停不同，控制器看不到轨迹类型和停止时刻
             t = min(1., k/ticks)
             base = angle*t**3*(10.-15.*t+6.*t**2)
@@ -105,17 +114,23 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
         if not dll.roll_host_step((k+30)*10000, encoder, roll, rate, target, 0, out):
             raise ValueError("控制器未提交")
         request, status, change, iterations, anchor, limited, error_in = out
+        drift, stage, freeze = 0., 0, False
+        if preview is not None:
+            dll.roll_host_preview(preview)
+            drift, stage, freeze = preview
         if not math.isfinite(request) or abs(request) > LIMIT+1e-6 or abs(request-anchor) > STEP+1e-6:
             raise ValueError("位置或步幅越界")
         if reference is not None and status == 1:
-            if reference.offset:
+            if reference.offset and not freeze:
                 offset = estimate_offset(offset, anchor, encoder)
             x = np.array([encoder-prev_q, anchor-encoder-offset, prev_move])
-            move_py, _ = reference.solve(x, error_in, encoder, anchor)
+            move_py, _ = reference.solve(x, error_in, encoder, anchor, drift=drift)
             peak_diff = max(peak_diff, abs(move_py-change))
         prev, prev_q, prev_move = roll, encoder, request-anchor
         rows.append(((k-ticks if ticks else k-1)*PERIOD, math.degrees(target-roll), math.degrees(roll),
                      math.degrees(request), int(status), int(iterations), int(limited)))
+        if preview is not None:
+            rows[-1] += (math.degrees(drift), int(stage), int(freeze))
         wire = math.trunc(request/QUANTUM)*QUANTUM
         applied = last if delay else wire
         last = wire
@@ -134,10 +149,14 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
         strict = metrics(z[:, 0], z[:, 1], np.sign(angle), band=.2)
         score.update(tight_ms=strict["settle_ms"], tight_reexit=strict["reexit"])
     score["tail_pp_deg"] = float(np.ptp(z[-50:, 2]))
+    if preview is not None:
+        score.update(preview_ticks=int(sum(z[:, 8] > 0)), follow_ticks=int(sum(z[:, 8] == 4)))
     score.update(max_iter=int(z[:, 5].max()), failures=int(sum(z[:, 4] > 1)), solves=int(sum(z[:, 4] == 1)),
                  limited=int(z[:, 6].sum()), max_diff_codes=peak_diff/QUANTUM if reference is not None else None)
     if ticks:
         score["motion_rmse_deg"] = float(np.sqrt(np.mean(z[:ticks, 1]**2)))
+        if cycles:
+            score["repeat_rmse_deg"] = float(np.sqrt(np.mean(z[ticks//4:ticks, 1]**2)))
     else:
         score["motion_rmse_deg"] = None
     return score, rows
@@ -158,21 +177,28 @@ def main():
     shaping.add_argument("--notch", action="store_true")
     shaping.add_argument("--damped", action="store_true")
     shaping.add_argument("--isolate", choices=["notch", "rate"], help="单独保留原阻尼版的 Q=0.50 陷波或速率阻尼")
+    shaping.add_argument("--follow", type=int, choices=range(1, N+1), help="仅主机验证，外推关节参考的步数")
     suite = parser.add_mutually_exclusive_group()
     suite.add_argument("--sensitivity", action="store_true", help="附加 2.9–3.8 Hz 二阶响应，仅测试新模型的固定底座定位")
     suite.add_argument("--small", action="store_true", help="±1° 定位，扫描指令迟滞与陀螺延迟，另计 ±0.2° 调节时间")
     suite.add_argument("--moving-resonance", action="store_true", help="在运动底座下扫描同一组二阶响应")
-    parser.add_argument("--smooth", action="store_true", help="仅比较底座五次曲线，使用另一批幅度和时长")
+    motion = parser.add_mutually_exclusive_group()
+    motion.add_argument("--smooth", action="store_true", help="仅比较底座五次曲线，使用另一批幅度和时长")
+    motion.add_argument("--cycles", action="store_true", help="连续四次余弦往返，另计后三周期跟随误差")
     parser.add_argument("--cross-check", action="store_true", help="逐拍对比 Python 双精度与 C 单精度首步")
     args = parser.parse_args()
-    if args.smooth and (args.sensitivity or args.small):
-        parser.error("--smooth 只适用于底座扰动")
+    if (args.smooth or args.cycles) and (args.sensitivity or args.small):
+        parser.error("--smooth 和 --cycles 只适用于底座扰动")
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
     model, label, offset = select_model(args.model, args.old)
-    qp = RollQP(model, args.weight, args.iterations, args.damping, args.end_weight, offset)
+    damped = args.damped or bool(args.follow)
+    qp = RollQP(model, args.weight, args.iterations, args.damping, args.end_weight, offset, args.follow or 0)
     qp.generate(out / "solver", label, args.direct)
-    dll = host(out / "solver", args.notch, args.damped or args.isolate, args.isolate)
+    if args.cross_check and args.direct:
+        # 限步活跃时双精度参考可能需要更多迭代，仅收紧主机参考，不改变生成的 C 求解器
+        qp.solver.update_settings(max_iter=max(1000, args.iterations), eps_abs=1e-7, eps_rel=1e-7)
+    dll = host(out / "solver", args.notch, damped or args.isolate, args.isolate, args.follow)
     plants = historical()
     if args.model:
         plants[label] = model
@@ -190,6 +216,9 @@ def main():
     if args.smooth:
         moves = [(math.radians(amp*sign), n, 0) for sign in (-1, 1) for amp, n in
                  [(4, 36), (9, 31), (13, 29), (16, 24), (19, 22), (22, 27)]]
+    if args.cycles:
+        moves = [(math.radians(amp*sign), 4*n, 0) for sign in (-1, 1) for amp, n in
+                 [(5, 100), (10, 80), (10, 50), (15, 40), (20, 50), (15, 30)]]
     scores, curves = [], []
     if args.sensitivity or args.small or args.moving_resonance:
         if args.holdout or not args.model:
@@ -208,7 +237,7 @@ def main():
                 modes = [(2, "B")] if resonance else [(0, "A"), (2, "B")]
                 for mode, variant, profile in ((i, v, p) for i, v in modes for p in profiles):
                     check = qp if mode and args.cross_check else None
-                    score, trace = closed_loop(dll, plant, move, lag, mode, check, resonance, profile)
+                    score, trace = closed_loop(dll, plant, move, lag, mode, check, resonance, profile, args.cycles)
                     test = "disturbance" if ticks else "step" if angle else "static"
                     info = dict(source="simulation", plant=name, mode=variant, test=test,
                                 angle_deg=round(math.degrees(angle)), move_ms=ticks*10,
@@ -224,15 +253,18 @@ def main():
         w.writerows(scores)
     with (out/"timeline.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow([*info, "time_s", "error_deg", "roll_deg", "cmd_deg", "status", "iterations", "limited"])
+        extra = ["drift_deg", "preview_stage", "freeze_offset"] if args.follow else []
+        w.writerow([*info, "time_s", "error_deg", "roll_deg", "cmd_deg", "status", "iterations", "limited", *extra])
         w.writerows(curves)
     report = dict(source="simulation", nominal=label, model=model.tolist(), weight=args.weight, offset=offset,
-                  solver="active-set" if args.direct else "OSQP", notch=args.notch or args.damped or args.isolate == "notch",
-                  damped=args.damped or args.isolate == "rate", sensitivity=args.sensitivity, small=args.small,
-                  moving_resonance=args.moving_resonance, smooth=args.smooth, isolate=args.isolate,
+                  solver="active-set" if args.direct else "OSQP", notch=args.notch or damped or args.isolate == "notch",
+                  damped=damped or args.isolate == "rate", sensitivity=args.sensitivity, small=args.small,
+                  preview_steps=qp.preview_steps,
+                  moving_resonance=args.moving_resonance, smooth=args.smooth, cycles=args.cycles, isolate=args.isolate,
                   plants={k: v.tolist() for k, v in plants.items()}, period_s=PERIOD,
                   holdout=str(args.holdout) if args.holdout else None,
                   damping=args.damping, end_weight=args.end_weight,
+                  reference_max_iter=qp.solver.settings.max_iter if args.cross_check else None,
                   max_iter=args.iterations, failures=sum(s["failures"] for s in scores),
                   peak_codes=max((s["max_diff_codes"] for s in scores if s["max_diff_codes"] is not None), default=None))
     for test in ("disturbance", "step", "static"):
@@ -243,7 +275,8 @@ def main():
             if args.small:
                 result.update(tight_unsettled=sum(s["tight_ms"] is None for s in g),
                               tight_reexit=sum(s["tight_reexit"] for s in g))
-            for field in ("motion_rmse_deg", "rmse_deg", "overshoot_deg", "settle_ms", "peak_deg", "tail_pp_deg", "max_iter", "tight_ms"):
+            for field in ("motion_rmse_deg", "repeat_rmse_deg", "rmse_deg", "overshoot_deg", "settle_ms",
+                          "peak_deg", "tail_pp_deg", "max_iter", "tight_ms"):
                 values = [s[field] for s in g if s.get(field) is not None]
                 if values:
                     result[field] = dict(zip(("median", "p95", "worst"), np.percentile(values, [50, 95, 100]).tolist()))

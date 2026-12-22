@@ -91,6 +91,14 @@ int roll_host_step(uint32_t us, float q, float roll, float rate, float target, i
     return 1;
 }
 
+#ifdef GIMBAL_ROLL_FOLLOW
+void roll_host_preview(float out[3]) {
+    out[0] = host_state.roll.input.drift;
+    out[1] = host_state.roll.follow.stage;
+    out[2] = host_state.roll.follow.freeze_offset;
+}
+#endif
+
 double roll_host_base(double angle, int ticks, int ramp, int k) {
     return base_angle((Move){angle, ticks}, ramp, k);
 }

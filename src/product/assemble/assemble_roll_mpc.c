@@ -46,11 +46,17 @@ RollSolution assemble_roll_mpc_solve(const RollInput* input) {
 
 static RollSolution roll_solve(const RollInput* p) {
     RollSolution result = { .status = ROLL_UPDATE_FAILED };
-    const float x[] = { p->dq, p->base - p->position - p->offset, p->du, p->error };
+    const float x[] = {
+        p->dq, p->base - p->position - p->offset, p->du, p->error,
+#ifdef GIMBAL_ROLL_FOLLOW
+        p->drift,
+#endif
+    };
+    _Static_assert(sizeof(x) == sizeof(roll_cost[0]), "Regenerate the matching ROLL cost matrix");
     float cost[ROLL_M], low[ROWS], high[ROWS];
     for(unsigned i = 0; i < ROLL_M; ++i) {
         float value = 0.0f;
-        for(unsigned j = 0; j < 4; ++j) value += roll_cost[i][j] * x[j];
+        for(unsigned j = 0; j < sizeof(x) / sizeof(x[0]); ++j) value += roll_cost[i][j] * x[j];
         cost[i] = value / ROLL_STEP;
         if(!isfinite(cost[i])) return result;
         high[i] = i ? 1.0f : p->step / ROLL_STEP;
