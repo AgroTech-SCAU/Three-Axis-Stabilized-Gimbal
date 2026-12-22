@@ -59,24 +59,33 @@ def marker(text):
                 start_deg=degrees(start), target_deg=degrees(target), direction=int(np.sign(target-start)))
 
 
-def residual_motion(t, load, encoder):
-    """去掉线性趋势后用同一频率最小二乘拟合，不把频点间距当测量精度"""
-    select = (t >= .35) & (t <= 2.45)
-    times = t[select]
-    series = np.column_stack([load[select], encoder[select]])
-    if len(times) < 150:
+def residual_motion(t, load, tq, encoder, rate):
+    """各通道按自己的采样时刻拟合同一频率，去掉常量与线性漂移"""
+    if any(np.count_nonzero((ts >= .35) & (ts <= 2.45)) < 150 for ts in (t, tq)):
         return {}
-    def fit(freq):
-        phase = times*freq*2*np.pi
-        design = np.column_stack([np.ones_like(times), times, np.cos(phase), -np.sin(phase)])
-        c = np.linalg.lstsq(design, series, rcond=None)[0]
-        return np.sum((series[:, 0]-design@c[:, 0])**2), c[2]+1j*c[3]
-    freq = min(np.arange(1., 15.01, .01), key=lambda f: fit(f)[0])
-    _, phasor = fit(freq)
-    values = dict(load_tail_pp_deg=float(np.ptp(load[t >= 1])), encoder_tail_pp_deg=float(np.ptp(encoder[t >= 1])))
-    if min(abs(phasor)) >= .036:
-        values.update(fitted_hz=round(float(freq), 2), load_amp_deg=abs(phasor[0]), encoder_amp_deg=abs(phasor[1]),
-                      load_relative_phase_deg=np.angle(phasor[0]/phasor[1], deg=True))
+
+    def fit(freq, times, series):
+        window = (times >= .35) & (times <= 2.45)
+        x, y = times[window], series[window]
+        phase = x*freq*2*np.pi
+        design = np.column_stack([np.ones_like(x), x, np.cos(phase), -np.sin(phase)])
+        c = np.linalg.lstsq(design, y, rcond=None)[0]
+        return np.sum((y-design@c)**2), c[2]+1j*c[3]
+
+    freq = min(np.arange(1., 15.01, .01), key=lambda f: fit(f, t, load)[0])
+    fused = fit(freq, t, load)[1]
+    joint = fit(freq, tq, encoder)[1]
+    gyro = np.cumsum(np.r_[0., .5*(rate[1:]+rate[:-1])*np.diff(t)])
+    integrated = fit(freq, t, gyro)[1]
+    values = dict(load_tail_pp_deg=float(np.ptp(load[(t >= 1) & (t <= 2.45)])),
+                  encoder_tail_pp_deg=float(np.ptp(encoder[(tq >= 1) & (tq <= 2.45)])),
+                  imu_minus_encoder_us=float(np.mean(t-tq)*1e6))
+    if min(abs(fused), abs(joint)) >= .036:
+        values.update(fitted_hz=round(float(freq), 2), load_amp_deg=abs(fused), encoder_amp_deg=abs(joint),
+                      load_relative_phase_deg=np.angle(fused/joint, deg=True),
+                      gyro_integral_amp_deg=abs(integrated), fusion_difference_amp_deg=abs(fused-integrated))
+        if abs(integrated) >= .036:
+            values["gyro_relative_phase_deg"] = np.angle(integrated/joint, deg=True)
     return values
 
 
@@ -131,7 +140,9 @@ def trial(path, text, stop_us=None):
         if stop_us is not None:
             raise ValueError("固定目标阶跃不接受底座停止时刻")
         start = 0.
-        stat.update(residual_motion(t, meta["target_deg"]-error, np.array([r["encoder_deg"] for r in points])))
+        tq = np.array([delta(r["rx_us"], origin)*1e-6 for r in part])
+        stat.update(residual_motion(t, meta["target_deg"]-error, tq, np.array([r["encoder_deg"] for r in points]),
+                                    np.array([degrees(r["rate_urads"]) for r in part])))
     elif stop_us is not None:
         start = delta(stop_us, origin)*1e-6
         if not 0 <= start <= ts[-1]:
