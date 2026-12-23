@@ -59,6 +59,10 @@ def controller(folder, model, label, offset, **host_options):
     else:
         RollQP(model, 15, damping=60, offset=offset, preview_steps=6).generate(folder, label, direct=True)
     dll = host(folder, damped=True, follow=True, gimbal=True, **host_options)
+    return bind(dll)
+
+
+def bind(dll):
     matrix = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS", ndim=2)
     servo = np.ctypeslib.ndpointer(dtype=np.float64, shape=(2, 4), flags="C_CONTIGUOUS")
     plant = np.ctypeslib.ndpointer(dtype=np.float64, shape=(4,), flags="C_CONTIGUOUS")

@@ -55,8 +55,10 @@ int gimbal_host_run(int mode, int count, const double base[][3], const double se
     ctl.roll.use_lqr = mode == 3 || mode == 4;
     ctl.roll.mode = ctl.roll.use_lqr ? ROLL_ACTIVE : (RollMode)mode;
     float estimate = 0, velocity = 0, previous_move = 0;
-#else
+#elif defined(GIMBAL_MPC_SOLVER)
     ctl.roll.mode = (RollMode)mode;
+#else
+    if(mode != 0) return -1;
 #endif
     for(int ms = 1; ms < count; ++ms) {
         uint32_t us = (uint32_t)ms * 1000u;
@@ -91,6 +93,7 @@ int gimbal_host_run(int mode, int count, const double base[][3], const double se
             for(int i = 0; i < 3; ++i) out[0][3+i] = fb[i].position;
             return status;
         }
+#ifdef GIMBAL_MPC_SOLVER
         if(ctl.roll.prepared) {
             RollInput input = ctl.roll.input;
 #ifdef GIMBAL_ROLL_COMPARE
@@ -109,6 +112,7 @@ int gimbal_host_run(int mode, int count, const double base[][3], const double se
 #endif
             gimbal_control_apply_roll(&ctl, &cfg.control, cfg.roll_solve(&input), &cmd[1]);
         }
+#endif
         int limited = 0;
         for(int i = 0; i < 3; ++i) {
             const GimbalAxisConfig* axis = &cfg.control.axis[i];
@@ -124,9 +128,11 @@ int gimbal_host_run(int mode, int count, const double base[][3], const double se
             out[ms][6+i] = u;
         }
         out[ms][9] = limited;
+#ifdef GIMBAL_MPC_SOLVER
         out[ms][10] = ctl.roll.result.status;
         out[ms][11] = cmd[1].updated ? ctl.roll.follow.stage : 0;
         out[ms][12] = ctl.roll.result.iterations;
+#endif
         for(int i = 0; i < 2; ++i) {
             tilt[i].q += tilt[i].step;
             tilt[i].load += tilt[i].load_step;

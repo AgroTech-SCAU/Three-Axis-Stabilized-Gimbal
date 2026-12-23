@@ -25,7 +25,9 @@ static const double quantum = 0.036;
 /* 主机动态库每次只跑一个闭环，采样值与命令均用 rad */
 static GimbalControl host_state;
 static GimbalControlConfig host_config;
+#ifdef GIMBAL_MPC_SOLVER
 static RollSolve host_solve;
+#endif
 static GimbalMeasurement host_imu;
 static GimbalMotorFeedback host_feedback[GIMBAL_AXIS_COUNT];
 #endif
@@ -52,7 +54,11 @@ static int simulate(Servo model, Move motion, int ramp, int delay, int timeline)
 int roll_host_start(int mode) {
     GimbalConfig config = gimbal_project_config(NULL);
     host_config = config.control;
+#ifdef GIMBAL_MPC_SOLVER
     host_solve = config.roll_solve;
+#else
+    if(mode != 0) return 0;
+#endif
     host_imu = (GimbalMeasurement){ .valid = true };
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
         host_feedback[i] = (GimbalMotorFeedback){ .ready = true, .velocity_valid = true };
@@ -61,7 +67,7 @@ int roll_host_start(int mode) {
 #ifdef GIMBAL_ROLL_COMPARE
     host_state.roll.use_lqr = mode == 3;
     host_state.roll.mode = mode == 3 ? ROLL_ACTIVE : (RollMode)mode;
-#else
+#elif defined(GIMBAL_MPC_SOLVER)
     host_state.roll.mode = (RollMode)mode;
 #endif
     return 1;
@@ -83,16 +89,23 @@ int roll_host_step(uint32_t us, float q, float roll, float rate, float target, i
     GimbalMotorCommand cmd[GIMBAL_AXIS_COUNT];
     if(gimbal_control_update(&host_state, &host_config, &host_imu, host_feedback, us, cmd) != GIMBAL_CONTROL_OK ||
        !cmd[axis].updated) return 0;
+#ifdef GIMBAL_MPC_SOLVER
     if(host_state.roll.prepared) {
         gimbal_control_apply_roll(&host_state, &host_config, host_solve(&host_state.roll.input), &cmd[axis]);
     }
-    out[0] = cmd[axis].position;
     out[1] = host_state.roll.result.status;
     out[2] = host_state.roll.result.move;
     out[3] = host_state.roll.result.iterations;
+    out[6] = host_state.roll.input.error;
+#else
+    out[1] = host_state.axis[GIMBAL_AXIS_YAW].command;
+    out[2] = host_state.axis[GIMBAL_AXIS_PITCH].command;
+    out[3] = host_state.axis[axis].rate;
+    out[6] = host_state.axis[axis].error;
+#endif
+    out[0] = cmd[axis].position;
     out[4] = host_state.axis[axis].command_base;
     out[5] = host_state.axis[axis].rate_limited;
-    out[6] = host_state.roll.input.error;
     return 1;
 }
 
