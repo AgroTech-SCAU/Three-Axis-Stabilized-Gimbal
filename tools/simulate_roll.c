@@ -114,6 +114,17 @@ void roll_host_preview(float out[3]) {
 #endif
 
 #ifndef GIMBAL_MPC_SOLVER
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+/* 仅在主机拆分角度反馈与参数修改的贡献，每次启动重新装入完整配置 */
+void roll_host_ablate(int use_blend, int use_tuning) {
+    if(!use_blend) host_config.roll_gyro_weight = 0.0f;
+    if(!use_tuning) {
+        host_config.axis[GIMBAL_AXIS_ROLL].kd = 0.012f;
+        host_config.axis[GIMBAL_AXIS_ROLL].goal_filter_s = 0.020f;
+    }
+}
+#endif
+
 /* 固定测量回放，首帧只还原外环起点，后续不覆盖控制器自己的指令历史 */
 int roll_host_replay(uint32_t now, uint32_t sample_us, uint32_t rx, int start, const float row[7], float out[6]) {
     const unsigned r = GIMBAL_AXIS_ROLL;

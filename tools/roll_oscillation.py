@@ -1,6 +1,7 @@
 """从两次独立的 R26 记录分解横滚振荡，角度用度，按设备时标计算"""
 
 import argparse
+import csv
 import json
 from pathlib import Path
 
@@ -48,6 +49,28 @@ def harmonic(t, x, hz):
     return c[2] + 1j*c[3]
 
 
+def acceleration_check():
+    """联测的低频原始帧只作方向核对，不能重建每一次 Mahony 更新"""
+    data = samples(FINAL)
+    t = data["t"]
+    origin = data["rows"][0]["imu_us"] - round(t[0]*1e6)
+    with FINAL.open(encoding="utf-8-sig") as stream:
+        raw = csv.DictReader(line for line in stream if line.startswith("imu,"))
+        rows = [r for r in raw if r["valid"] == r["calibrated"] == "1"
+                and 350000 <= delta(int(r["gyro_us"]), origin) <= 2450000]
+    ts = np.array([delta(int(r["gyro_us"]), origin) for r in rows])*1e-6
+    age = np.array([delta(int(r["gyro_us"]), int(r["acc_us"])) for r in rows])
+    ax, ay, az, roll, pitch = np.array([[float(r[k]) for k in ("ax", "ay", "az", "roll", "pitch")]
+                                        for r in rows]).T
+    norm = np.sqrt(ax*ax + ay*ay + az*az)
+    trusted = (abs(norm-9.80665) <= 1.5) & (age >= 0) & (age <= 20000)
+    # 将加速度方向与重力预测的叉积映射到横滚欧拉角速率，使用固件默认比例增益 2
+    correction = 2*np.rad2deg((ay*np.cos(roll)-az*np.sin(roll))/(norm*np.cos(pitch)))
+    observed = np.interp(ts, t, np.gradient(data["y"], t)-data["v"])
+    return dict(samples=len(rows), norm_min_mps2=norm.min(), norm_max_mps2=norm.max(),
+                within_window=int(trusted.sum()), correlation=np.corrcoef(trusted*correction, observed)[0, 1])
+
+
 def summary(t, tq, ref, q, y, v, u, e, rows):
     first, last = np.flatnonzero((t >= .35) & (t <= 2.45))[[0, -1]]
     part = rows[first-1:last+1]
@@ -85,6 +108,7 @@ def main():
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     results = {p.relative_to(DATA).as_posix(): summary(**samples(p)) for p in (STEP, FINAL)}
+    results["acceleration_check"] = acceleration_check()
     text = json.dumps(results, ensure_ascii=False, indent=2, allow_nan=False)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

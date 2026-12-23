@@ -50,7 +50,7 @@ def check_samples(dlls):
     require(np.array_equal(new, replay(dlls[1], stamps, values)), "再接管残留上轮状态")
 
 
-def recorded(dlls, path):
+def recorded(dlls, path, folder):
     a = samples(path)
     hz = summary(**a)["fitted_hz"]
     n = int(np.searchsorted(a["ref"], 2.45))
@@ -67,6 +67,9 @@ def recorded(dlls, path):
     require(predicted < .001, "R26 命令回放偏差超过 0.001°")
     u0, u1 = [harmonic(t[1:], values[:, 1], hz) for values in (old, new)]
     require(abs(u1) < abs(u0), "回放命令的振荡频率分量未下降")
+    label = "step" if path == STEP else "final"
+    np.savetxt(folder/(label+"-replay.csv"), np.c_[t[1:], a["u"][1:n], old[:, 1], new[:, 1]], delimiter=",",
+               header="time_s,logged_deg,r26_deg,blend_deg", comments="")
     return dict(rows=n-1, r26_max_error_deg=predicted, r26_cmd_amp_deg=abs(u0), blend_cmd_amp_deg=abs(u1),
                 phase_change_deg=np.angle(u1/u0, deg=True))
 
@@ -82,7 +85,26 @@ def basic(dlls, plant, folder):
     require(3.1 < a["fitted_hz"] < 3.5 and 1.2 < a["holdout_pp_deg"] < 2., "原振荡未复现")
     for key in ("t90_ms", "overshoot_deg", "holdout_pp_deg", "last_second_pp_deg"):
         require(b[key] <= a[key], "标称模型退化 "+key)
+    for name, flags in (("angle_only", (1, 0)), ("tuning_only", (0, 1))):
+        scores[name] = step_scores(closed_loop(dlls[1], plant, ablation=flags))
     return scores
+
+
+def refit(dlls, folder):
+    rows = []
+    for end, taps in itertools.product((1., 1.25, 1.5, 1.75, 2.), (5, 7, 9)):
+        model = identify(end, taps)
+        row = dict(end_s=end, taps=taps, slow_mode_hz=model[2][0])
+        for tag, dll in zip(("r26", "blend"), dlls, strict=True):
+            x = closed_loop(dll, model)
+            y = x["y"]
+            row[tag+"_pp"] = np.ptp(y[-100:])
+            row[tag+"_over"] = max(0., max(y[:50])-5.)
+            row[tag+"_t90_ms"] = 1000*np.interp(4.5, np.maximum.accumulate(y[:50]), x["t"][:50])
+        rows.append(row)
+    table(folder/"refit.csv", rows)
+    return dict(count=len(rows), max_t90_increase_ms=max(r["blend_t90_ms"]-r["r26_t90_ms"] for r in rows),
+                reduced_both=sum(int(r["blend_pp"] < r["r26_pp"] and r["blend_over"] < r["r26_over"]) for r in rows))
 
 
 def local(dlls, plant, folder):
@@ -161,8 +183,8 @@ def main():
     dlls = controller(folder/"r26"), controller(folder/"blend", "GIMBAL_ROLL_BLEND_BENCH")
     check_samples(dlls)
     plant = identify()
-    results = dict(step_trace=recorded(dlls, STEP), final_trace=recorded(dlls, FINAL),
-                   step=basic(dlls, plant, folder), tilt=follow(dlls, plant, folder),
+    results = dict(step_trace=recorded(dlls, STEP, folder), final_trace=recorded(dlls, FINAL, folder),
+                   step=basic(dlls, plant, folder), refit=refit(dlls, folder), tilt=follow(dlls, plant, folder),
                    local=local(dlls, plant, folder), combined=combined(dlls, folder, 20261227),
                    independent=combined(dlls, folder, 46192))
     text = json.dumps(results, indent=2, allow_nan=False)

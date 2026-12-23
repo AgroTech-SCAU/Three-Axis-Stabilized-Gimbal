@@ -89,7 +89,7 @@ def shift_mode(plant, factor, damping=1.):
     return np.array(channels).T, denominator.real, updated.ravel()
 
 
-def closed_loop(dll, plant, *, step=5., seconds=6., fusion=1., rigid=False, delay=0, base=None):
+def closed_loop(dll, plant, *, step=5., seconds=6., fusion=1., rigid=False, delay=0, base=None, ablation=None):
     """从静止起步，只把控制器自己的量化命令送入模型，角度单位为度"""
     num, den, _ = plant
     commands = np.zeros(len(num)+delay)
@@ -97,6 +97,10 @@ def closed_loop(dll, plant, *, step=5., seconds=6., fusion=1., rigid=False, dela
     q = g = y = rate = last = old_q = old_base = 0.
     if not dll.roll_host_start(0):
         raise RuntimeError("R26 未启动")
+    if ablation is not None:
+        dll.roll_host_ablate.argtypes = [ct.c_int, ct.c_int]
+        dll.roll_host_ablate.restype = None
+        dll.roll_host_ablate(*ablation)
     out = (ct.c_float*7)()
     rows = []
     for k in range(round(seconds/PERIOD)):
