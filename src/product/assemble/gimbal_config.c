@@ -50,7 +50,7 @@
 #if !defined(GIMBAL_ROLL_DAMPING_BENCH) || defined(GIMBAL_MPC_BENCH) || defined(GIMBAL_MPC_SOLVER)
 #error "GIMBAL_ROLL_BLEND_BENCH requires the R26 manual profile without MPC"
 #endif
-#define HT_ROLL_KD 0.020f
+#define HT_ROLL_KD 0.022f
 #define HT_ROLL_GOAL_FILTER_S 0.015f
 #elif defined(GIMBAL_ROLL_DAMPING_BENCH)
 #define HT_ROLL_KD 0.012f
@@ -123,7 +123,8 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
             .yaw_ff_hold_us = 20000u,
             .yaw_ff_gain = 0.0f,
 #ifdef GIMBAL_ROLL_BLEND_BENCH
-            .roll_blend_s = 0.060f,
+            .roll_blend_s = 0.300f,
+            .roll_gyro_weight = 0.85f,
 #endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
             .yaw_rate_filter_s = 0.020f,

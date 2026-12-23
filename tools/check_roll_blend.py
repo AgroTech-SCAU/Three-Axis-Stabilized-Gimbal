@@ -46,7 +46,7 @@ def check_samples(dlls):
     old, new = [replay(d, stamps, values) for d in dlls]
     require(np.array_equal(old[:, [0, 2, 3, 4]], new[:, [0, 2, 3, 4]]), "旁轴、原始误差或调度改变")
     require(np.array_equal(new[:, 4], [1, 0, 1, 1, 1]), "重复采样仍提交")
-    require(np.allclose(new[:, 5], [.2, .2, .5, 2., 2.], atol=1e-5), "积分、时钟回绕或断续恢复异常")
+    require(np.allclose(new[:, 5], [.2, .2, 1.1-.7*300/310, 2., 2.], atol=1e-5), "积分、时钟回绕或断续恢复异常")
     require(np.array_equal(new, replay(dlls[1], stamps, values)), "再接管残留上轮状态")
 
 
@@ -65,9 +65,10 @@ def recorded(dlls, path):
     require(np.all(old[:, 4] == 1) and np.all(new[:, 4] == 1), "原始调度未复现")
     predicted = np.max(abs(old[:, 1] - a["u"][1:n]))
     require(predicted < .001, "R26 命令回放偏差超过 0.001°")
-    return dict(rows=n-1, r26_max_error_deg=predicted,
-                r26_cmd_amp_deg=abs(harmonic(t[1:], old[:, 1], hz)),
-                blend_cmd_amp_deg=abs(harmonic(t[1:], new[:, 1], hz)))
+    u0, u1 = [harmonic(t[1:], values[:, 1], hz) for values in (old, new)]
+    require(abs(u1) < abs(u0), "回放命令的振荡频率分量未下降")
+    return dict(rows=n-1, r26_max_error_deg=predicted, r26_cmd_amp_deg=abs(u0), blend_cmd_amp_deg=abs(u1),
+                phase_change_deg=np.angle(u1/u0, deg=True))
 
 
 def basic(dlls, plant, folder):
@@ -97,6 +98,7 @@ def local(dlls, plant, folder):
             rows.append(row)
     table(folder/"sensitivity.csv", rows)
     require(max(r["blend_pp"] for r in rows) < .5, "局部模型仍有超过 0.5° 的末秒振荡")
+    require(max(r["blend_over"]-r["r26_over"] for r in rows) <= CODE, "阶跃首峰增量超过一个编码器码距")
     return dict(count=len(rows), r26_above_half=sum(int(r["r26_pp"] > .5) for r in rows),
                 blend_max_pp_deg=max(r["blend_pp"] for r in rows),
                 worse_over=sum(int(r["blend_over"]-r["r26_over"] > CODE) for r in rows),
@@ -121,22 +123,22 @@ def follow(dlls, plant, folder):
                                   if key.startswith(("blend_", "r26_"))})
 
 
-def combined(dlls, folder):
+def combined(dlls, folder, seed):
     coeff, _ = fit_servo(block for path in (STEP, STEP.parent/"roll-joint-dev.log")
                          for block in segments(path, request_domain=True))
     rows = []
-    for case, inputs in disturbances(coeff, 128, 20261227):
+    for case, inputs in disturbances(coeff, 128, seed):
         row = dict(case)
         for tag, dll in zip(("r26", "blend"), dlls, strict=True):
             score, _ = evaluate(bind(dll), 0, *inputs)
             row.update({tag+"_"+k: v for k, v in score.items() if k.startswith("roll_") or k in ("status", "exit_ms")})
         rows.append(row)
-    table(folder/"combined.csv", rows)
+    table(folder/f"combined-{seed}.csv", rows)
     groups = {}
     for motion in ("random_rigid", "random_flex"):
         group = [r for r in rows if r["motion"] == motion]
         both = [r for r in group if not r["r26_status"] and not r["blend_status"]]
-        stats = dict(count=len(group), complete_pairs=len(both))
+        stats = dict(seed=seed, count=len(group), complete_pairs=len(both))
         for tag in ("r26", "blend"):
             stats[tag+"_exits"] = sum(int(bool(r[tag+"_status"])) for r in group)
             for metric in ("rms", "peak", "reverse", "tail"):
@@ -146,6 +148,9 @@ def combined(dlls, folder):
         stats.update(worse_reverse=sum(int(d > CODE) for d in diff), worst_reverse_increase_deg=max(diff),
                      better_rms=sum(int(r["blend_roll_rms"] < r["r26_roll_rms"]) for r in both))
         groups[motion] = stats
+    require(groups["random_rigid"]["complete_pairs"] == 128, "刚性模型出现提前退出")
+    require(groups["random_rigid"]["blend_roll_rms"] <= groups["random_rigid"]["r26_roll_rms"],
+            "组合扰动平均跟随退化")
     return groups
 
 
@@ -158,7 +163,8 @@ def main():
     plant = identify()
     results = dict(step_trace=recorded(dlls, STEP), final_trace=recorded(dlls, FINAL),
                    step=basic(dlls, plant, folder), tilt=follow(dlls, plant, folder),
-                   local=local(dlls, plant, folder), combined=combined(dlls, folder))
+                   local=local(dlls, plant, folder), combined=combined(dlls, folder, 20261227),
+                   independent=combined(dlls, folder, 46192))
     text = json.dumps(results, indent=2, allow_nan=False)
     (folder/"metrics.json").write_text(text+"\n", encoding="utf-8")
     print(text)

@@ -107,6 +107,7 @@ typedef struct {
     uint32_t yaw_ff_hold_us; /**< 相邻对齐观测之间可保持上次底座速率的时间，单位 us，0 表示不保持 */
 #ifdef GIMBAL_ROLL_BLEND_BENCH
     float roll_blend_s; /**< 横滚外环角度向融合角回归的时间常数，单位 s */
+    float roll_gyro_weight; /**< 横滚位置反馈中短时预测所占比例，范围 0 至 1 */
 #endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
     float yaw_response_rad;  /**< 航向修正的平滑压缩尺度，单位 rad，在关节映射之前使用 */

@@ -771,6 +771,7 @@ static bool gimbal_config_valid(const GimbalControlConfig* config) {
        config->stall_timeout_us == 0u || !isfinite(config->yaw_ff_gain) || config->yaw_ff_gain < 0.0f ||
 #ifdef GIMBAL_ROLL_BLEND_BENCH
        !isfinite(config->roll_blend_s) || config->roll_blend_s <= 0.0f ||
+       !isfinite(config->roll_gyro_weight) || config->roll_gyro_weight < 0.0f || config->roll_gyro_weight > 1.0f ||
 #endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
        !isfinite(config->yaw_response_rad) || config->yaw_response_rad <= 0.0f ||
@@ -848,7 +849,9 @@ static float gimbal_roll_error(GimbalControl* state, const GimbalControlConfig* 
         state->roll_last_rate = roll->rate;
         state->roll_sample_us = measurement->timestamp_us;
     }
-    return gimbal_wrap(roll->target - state->roll_estimate);
+    /* 权重只用于位置反馈，不写回积分状态，避免随采样率改变回归时间常数 */
+    float difference = measurement->roll - state->roll_estimate;
+    return gimbal_wrap(roll->error + config->roll_gyro_weight * difference);
 }
 #endif
 
