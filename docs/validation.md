@@ -73,7 +73,7 @@ gcc @common -DGIMBAL_ROLL_DAMPING_BENCH -DGIMBAL_ROLL_BASELINE tools/simulate_ya
 
 ROLL 加 `timeline` 输出逐拍时序，YAW 默认输出响应工况，`load` 输出恒载与卸载工况
 
-`GIMBAL_ROLL_BASELINE` 保留历史 R26 的横滚外环增益 `1.0`，省略该宏使用当前手动版的 `0.85`，运行 `python tools/roll_response.py` 可在同一辨识模型上比较 `r26` 和 `current`
+`GIMBAL_ROLL_BASELINE` 同时还原历史 R26 横滚外环的 `Kp = 1.0` 和 `Kd = 0.012`，省略该宏使用当前手动版参数，运行 `python tools/roll_response.py` 可在同一辨识模型上比较 `r26` 和 `current`
 
 ## 构建核对与验证边界
 

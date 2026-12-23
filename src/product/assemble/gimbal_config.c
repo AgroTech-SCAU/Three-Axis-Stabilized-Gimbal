@@ -61,7 +61,11 @@
 #define HT_ROLL_KD 0.022f
 #define HT_ROLL_GOAL_FILTER_S 0.015f
 #elif defined(GIMBAL_ROLL_DAMPING_BENCH)
+#ifdef GIMBAL_ROLL_BASELINE
+#define HT_ROLL_KD 0.012f
+#else
 #define HT_ROLL_KD 0.015f
+#endif
 #define HT_ROLL_GOAL_FILTER_S 0.020f
 #else
 #define HT_ROLL_KD 0.001f
