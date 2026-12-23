@@ -1,5 +1,8 @@
 /* 三轴主机仿真，1 ms 递推底座和载荷姿态，调用产品控制器，不访问设备 */
 #include "gimbal_config.h"
+#ifdef GIMBAL_ROLL_COMPARE
+#include "roll_model.h"
+#endif
 
 #include <math.h>
 #include <string.h>
@@ -47,7 +50,14 @@ int gimbal_host_run(int mode, int count, const double base[][3], const double se
     float gyro[21][3] = {0};
     for(int i = 0; i < 3; ++i) fb[i].ready = true;
     if(gimbal_control_start(&ctl, &cfg.control, &sample, fb, 0) != GIMBAL_CONTROL_OK) return -1;
+#ifdef GIMBAL_ROLL_COMPARE
+    /* 3 为直接反馈 LQR，4 为相同增益加稳态卡尔曼观测器，均只替换 ROLL */
+    ctl.roll.use_lqr = mode == 3 || mode == 4;
+    ctl.roll.mode = ctl.roll.use_lqr ? ROLL_ACTIVE : (RollMode)mode;
+    float estimate = 0, velocity = 0, previous_move = 0;
+#else
     ctl.roll.mode = (RollMode)mode;
+#endif
     for(int ms = 1; ms < count; ++ms) {
         uint32_t us = (uint32_t)ms * 1000u;
         int phase = ms % 10;
@@ -82,7 +92,22 @@ int gimbal_host_run(int mode, int count, const double base[][3], const double se
             return status;
         }
         if(ctl.roll.prepared) {
-            gimbal_control_apply_roll(&ctl, &cfg.control, cfg.roll_solve(&ctl.roll.input), &cmd[1]);
+            RollInput input = ctl.roll.input;
+#ifdef GIMBAL_ROLL_COMPARE
+            if(mode == 4) {
+                /* 用已接受的关节请求做时间更新，只校正反馈状态，限步和验解仍以实际编码器为准 */
+                float change = roll_servo[0]*velocity + roll_servo[1]*(input.base - estimate) +
+                               roll_servo[2]*input.du + roll_servo[3]*previous_move;
+                float innovation = input.position - (estimate + change);
+                estimate += change + roll_observer[0]*innovation;
+                velocity = change + roll_observer[1]*innovation;
+                previous_move = input.du;
+                input.dq = velocity;
+                input.error += input.position - estimate;
+                input.offset += estimate - input.position;
+            }
+#endif
+            gimbal_control_apply_roll(&ctl, &cfg.control, cfg.roll_solve(&input), &cmd[1]);
         }
         int limited = 0;
         for(int i = 0; i < 3; ++i) {

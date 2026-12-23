@@ -24,6 +24,9 @@ typedef struct {
 #ifdef GIMBAL_ROLL_FOLLOW
     float drift; /**< 推算的关节参考每个标称周期的变化量 rad */
 #endif
+#ifdef GIMBAL_ROLL_COMPARE
+    bool use_lqr; /**< 本次接管选用离散 LQR，默认由六拍 MPC 计算 */
+#endif
 } RollInput;
 
 typedef struct {
@@ -58,6 +61,12 @@ typedef struct {
     float last_position, last_move;
 #ifdef GIMBAL_ROLL_FOLLOW
     RollFollow follow;
+#endif
+#ifdef GIMBAL_ROLL_COMPARE
+#ifndef GIMBAL_ROLL_FOLLOW
+#error "Controller comparison requires the manual follow bench"
+#endif
+    bool use_lqr;
 #endif
 #ifdef GIMBAL_ROLL_NOTCH
     float x1, x2, y1, y2;

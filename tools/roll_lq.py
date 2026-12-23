@@ -9,7 +9,7 @@ import numpy as np
 from scipy.linalg import expm, solve_discrete_are
 
 from reproduce_gimbals import THESIS, pinned
-from roll_mpc import select_model
+from roll_mpc import RollQP, select_model
 
 
 def regulator(a, b, q, r):
@@ -76,7 +76,7 @@ def upstream(thesis):
     return results
 
 
-def design(model, effort, damping, tracking=4.):
+def design(model, effort=24., damping=80., tracking=4.):
     """位置增量模型 [Δq, u上拍−q, Δu上拍, 目标−q]，Δu 为决策量"""
     a, b, c, d = model
     v = np.array([a, b, d, 0.])
@@ -89,15 +89,37 @@ def design(model, effort, damping, tracking=4.):
     return -k[0], gain[:, 0]
 
 
+def generate(folder, model, label, offset):
+    """两个控制器共用同一模型和约束，卡尔曼对照仅供主机使用"""
+    RollQP(model, 15, damping=60, offset=offset, preview_steps=6).generate(folder, label, direct=True)
+    feedback, observer = design(model)
+
+    def vector(name, values):
+        terms = ", ".join(f"{x:.9e}f" for x in values)
+        return f"static const float {name}[] = {{{terms}}};\n"
+
+    with (folder/"roll_model.h").open("a", encoding="ascii") as out:
+        out.write("#define ROLL_COMPARE_REVISION 4\n")
+        # 五拍等速参考前馈与 MPC 的无约束首步预报长度相近
+        out.write(vector("roll_feedback", [*feedback, 5*feedback[-1]]))
+        out.write("#ifdef GIMBAL_ROLL_HOST\n")
+        out.write(vector("roll_observer", observer))
+        out.write(vector("roll_servo", model))
+        out.write("#endif\n")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--thesis", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--generate", type=Path, help="同时生成台架头文件")
     args = parser.parse_args()
     result = upstream(args.thesis)
-    model, _, _ = select_model(args.model, None)
-    k, gain = design(model, 15, 60)
+    model, label, offset = select_model(args.model, None)
+    if args.generate:
+        generate(args.generate, model, label, offset)
+    k, gain = design(model)
     result["local"] = dict(model=model.tolist(), feedback=k.tolist(), observer=gain.tolist())
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2)+"\n", encoding="utf8")

@@ -590,6 +590,9 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     if(roll->follow.freeze_offset) offset = roll->input.offset;
 #endif
     roll->input = (RollInput){
+#ifdef GIMBAL_ROLL_COMPARE
+        .use_lqr = roll->use_lqr,
+#endif
 #ifdef GIMBAL_ROLL_FOLLOW
         .drift = drift,
 #endif

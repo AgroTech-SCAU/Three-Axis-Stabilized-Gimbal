@@ -53,7 +53,11 @@ def trajectories():
 
 def controller(folder, model, label, offset, **host_options):
     folder.mkdir(parents=True, exist_ok=True)
-    RollQP(model, 15, damping=60, offset=offset, preview_steps=6).generate(folder, label, direct=True)
+    if host_options.get("compare"):
+        from roll_lq import generate
+        generate(folder, model, label, offset)
+    else:
+        RollQP(model, 15, damping=60, offset=offset, preview_steps=6).generate(folder, label, direct=True)
     dll = host(folder, damped=True, follow=True, gimbal=True, **host_options)
     matrix = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS", ndim=2)
     servo = np.ctypeslib.ndpointer(dtype=np.float64, shape=(2, 4), flags="C_CONTIGUOUS")
@@ -78,7 +82,7 @@ def evaluate(fn, mode, base, start, stop, servo, plant, delay, gyro_ms):
     active = out[:, 10] == 1
     record = dict(status=0, solves=int(active.sum()), fallback=int((out[:, 10] > 1).sum()),
                   confirmed=int(((out[:, 11] == 4) & active).sum()), max_iter=int(out[:, 12].max()))
-    if mode == 2 and not record["fallback"] and record["solves"] != (len(base)-1)//10 - 1:
+    if mode in (2, 3, 4) and not record["fallback"] and record["solves"] != (len(base)-1)//10 - 1:
         raise RuntimeError("六拍版未按每帧新反馈求解，检查调度或模式")
     for i, axis in enumerate(("yaw", "roll", "pitch")):
         error = out[:, i]

@@ -57,6 +57,20 @@ static RollSolution roll_solve(const RollInput* p) {
 #endif
     };
     _Static_assert(sizeof(x) == sizeof(roll_cost[0]), "Regenerate the matching ROLL cost matrix");
+#ifdef GIMBAL_ROLL_COMPARE
+    if(p->use_lqr) {
+        /* LQR 仅在输出端施加本拍的限步、关节限位和最大修正 */
+        _Static_assert(sizeof(roll_feedback) == sizeof(x), "Regenerate the matching LQR gains");
+        float move = 0.0f;
+        for(unsigned i = 0; i < sizeof(x) / sizeof(x[0]); ++i) move += roll_feedback[i] * x[i];
+        float lo = fmaxf(-p->step, fmaxf(p->lower, p->position - p->correction) - p->base);
+        float hi = fminf(p->step, fminf(p->upper, p->position + p->correction) - p->base);
+        if(!isfinite(move) || !isfinite(lo) || !isfinite(hi) || lo > hi) return result;
+        result.move = fminf(hi, fmaxf(lo, move));
+        result.status = ROLL_SOLVED;
+        return result;
+    }
+#endif
     float cost[ROLL_M], low[ROWS], high[ROWS];
     for(unsigned i = 0; i < ROLL_M; ++i) {
         float value = 0.0f;

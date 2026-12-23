@@ -14,7 +14,7 @@ import numpy as np
 from roll_mpc import ROOT, PERIOD, STEP, QUANTUM, LIMIT, N, RollQP, historical, select_model, estimate_offset
 
 
-def host(directory, notch=False, damped=False, isolate=None, follow=False, *, gimbal=False,
+def host(directory, notch=False, damped=False, isolate=None, follow=False, *, gimbal=False, compare=False,
          control="src/product/domain/gimbal_control.c", extra_sources=(), extra_includes=()):
     lib = directory / ("roll.dll" if sys.platform == "win32" else "roll.so")
     defines = ("GIMBAL_MANUAL_BENCH GIMBAL_HT_FEEDBACK_PERIOD_MS=10u GIMBAL_HT_RESPONSE_BENCH "
@@ -28,6 +28,8 @@ def host(directory, notch=False, damped=False, isolate=None, follow=False, *, gi
         defines += " GIMBAL_ROLL_ONLY_" + isolate.upper()
     if follow:
         defines += " GIMBAL_ROLL_FOLLOW"
+    if compare:
+        defines += " GIMBAL_ROLL_COMPARE"
     includes = ["src/product/assemble", "src/product/domain", "src/product/service",
                 "src/components/device", directory, directory / "inc/public", directory / "inc/private"]
     generated = [] if "#define ROLL_DIRECT " in (directory/"roll_model.h").read_text() else [
