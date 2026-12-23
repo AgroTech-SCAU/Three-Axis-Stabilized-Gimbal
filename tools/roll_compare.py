@@ -14,7 +14,8 @@ import numpy as np
 from roll_mpc import ROOT, PERIOD, STEP, QUANTUM, LIMIT, N, RollQP, historical, select_model, estimate_offset
 
 
-def host(directory, notch=False, damped=False, isolate=None, follow=False, *, gimbal=False):
+def host(directory, notch=False, damped=False, isolate=None, follow=False, *, gimbal=False,
+         control="src/product/domain/gimbal_control.c", extra_sources=(), extra_includes=()):
     lib = directory / ("roll.dll" if sys.platform == "win32" else "roll.so")
     defines = ("GIMBAL_MANUAL_BENCH GIMBAL_HT_FEEDBACK_PERIOD_MS=10u GIMBAL_HT_RESPONSE_BENCH "
                "GIMBAL_HT_SPEED_314_BENCH GIMBAL_YAW_DAMPING_BENCH GIMBAL_YAW_STIFFNESS_BENCH "
@@ -35,7 +36,7 @@ def host(directory, notch=False, damped=False, isolate=None, follow=False, *, gi
     if gimbal:
         sources.append("tools/simulate_gimbal.c")
     subprocess.run(["gcc", "-std=c11", "-O2", "-shared", "-fPIC", *("-D"+s for s in defines.split()),
-                    *("-I"+str(i) for i in includes), *sources, "src/product/domain/gimbal_control.c",
+                    *("-I"+str(i) for i in [*includes, *extra_includes]), *sources, control, *extra_sources,
                     "src/product/assemble/gimbal_config.c", "src/product/assemble/assemble_roll_mpc.c",
                     *generated, "-lm", "-o", lib],
                    cwd=ROOT, check=True)
