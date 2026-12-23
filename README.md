@@ -10,7 +10,7 @@ EIDE 的 Debug 和 Release 均为手动启动，上电标定完成后等待按�
 
 [三轴开源方案复现与本机对照](docs/open-gimbal.md)　开源控制器、关节逆解和预报重试的对照在主机运行，不改变上电行为
 
-[ROLL 跟随与回摆对照](docs/roll-compare.md)　同一组底座轨迹比较 R26、MPC、LQR 和 LQG，含独立随机集、急停反例和结构扫频，候选仅离线验证
+[ROLL 跟随与回摆对照](docs/roll-compare.md)　离线比较 R26、MPC、LQR 和 LQG，第四版 MPC 与 LQR 已完成实机对照，两者现场跟随均未达到预期，保留 R26
 
 > [!WARNING]
 > 手动模式仍在收发 CAN 帧，高擎反馈没有独立的失能确认位，绿灯不能证明三轴已经卸力

@@ -2,7 +2,7 @@
 
 **固定底座 +1° 定位已验证，六拍第三版实机快速跟随仍有明显滞后，日常使用保留 R26**
 
-[第四版离线对照](roll-compare.md) 在同一个三轴模型上比较 MPC、LQR、LQG 和 R26，单独构建的 RollCompare 未上板，下文的台架记录均早于该版
+[第四版实机对照](roll-compare.md#第四版实机对照) 先后验证了 MPC 和 LQR，现场跟随表现均未达到替换 R26 的要求，下文的台架记录均早于该版
 
 [三轴开源方案复现与本机对照](open-gimbal.md) 包含 GimbalSim、Simulink、OpenBGC 和 YunTai 的测试范围，以及有条件重试在实录扰动和随机模型上的结果
 
