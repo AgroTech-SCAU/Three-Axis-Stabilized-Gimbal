@@ -916,12 +916,20 @@ static float gimbal_roll_vibration(GimbalRollTracking* s, const GimbalRollTracki
     s->low_state += 2.0f * w * band;
     float pass = c->inverse_q * band;
     float alpha = dt / (c->energy_s + dt);
+    float floor_energy = 0.02f * deadband * deadband;
+    /* 前一段运动的能量已消退，下一次离开死区时从新一段运动起算 */
+    if(s->motion_energy < deadband * deadband && s->band_energy < deadband * deadband && fabsf(motion) >= deadband) {
+        s->weight = 0.0f;
+    }
     s->band_energy += alpha * (pass * pass - s->band_energy);
     s->motion_energy += alpha * (motion * motion - s->motion_energy);
     /* 用死区平方的 2% 作噪声底，避免静止时用两个接近零的能量直接相除 */
     float excess = fmaxf(0.0f, s->band_energy - c->energy_ratio * s->motion_energy);
-    float ratio = excess / (s->motion_energy + 0.02f * deadband * deadband);
-    s->weight += dt / (c->blend_s + dt) * (ratio - s->weight);
+    float ratio = excess / (s->motion_energy + floor_energy);
+    /* 停稳后两项能量会同时衰减，不能仅因信号消失就重新放大反馈 */
+    if(ratio >= s->weight || fabsf(motion) >= deadband) {
+        s->weight += dt / (c->blend_s + dt) * (ratio - s->weight);
+    }
     return fminf(1.0f, c->blend_gain * s->weight);
 }
 
