@@ -440,7 +440,7 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
     float load = joint - drift;
     float growth = speed - fabsf(f->previous);
     float change = drift - f->previous;
-    bool steady = speed > 5.0f * code && fabsf(change) < fmaxf(2.0f * code, 0.30f * speed);
+    bool steady = speed > 4.5f * code && fabsf(change) < fmaxf(2.0f * code, 0.30f * speed);
     if(axis->target != f->target) {
         *f = (RollFollow){ .target = axis->target, .reference = x };
         return 0.0f;
@@ -448,7 +448,7 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
     /* 持续跟随后允许平滑换向，过零不外推，连续四拍不足一码则结束 */
     f->quiet_ticks = speed <= code && f->stage == ROLL_FOLLOW_CONFIRMED ? f->quiet_ticks + 1u : 0u;
     bool smooth = f->tracking_ticks >= 3 && f->quiet_ticks < 4 &&
-                  fabsf(change) < 11.0f * code && fabsf(change - f->last_change) < 5.0f * code;
+                  fabsf(change) < 11.0f * code && fabsf(change - f->last_change) < 11.0f * code;
     /* 角速率可能滞后，按当前与前两拍的载荷增量核对，不引入未来样本 */
     float mismatch = fminf(fabsf(load - gyro), fminf(fabsf(f->load1 - gyro), fabsf(f->load2 - gyro)));
     bool consistent = mismatch <= fmaxf(2.0f * code, 0.5f * fabsf(gyro));
@@ -457,7 +457,7 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
     }
     else if(!f->stage) {
         /* 起步时推算的外部运动应明显大于关节运动与近期指令变化 */
-        if(!f->freeze_offset && steady && fabsf(gyro) > 2.0f * code && gyro * load > 0.0f &&
+        if(!f->freeze_offset && steady && load * drift < 0.0f && fabsf(gyro) > 2.0f * code && gyro * load > 0.0f &&
            fmaxf(f->activity, fabsf(joint)) < 0.5f * speed) {
             f->growth = fmaxf(0.0f, growth);
             f->initial_dq = joint;
@@ -465,7 +465,7 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
             f->stage = 1;
         }
     }
-    else if(!smooth && (drift * f->previous <= 0.0f || speed <= code || growth >= f->growth + 2.0f * code)) {
+    else if(!smooth && (drift * f->previous <= 0.0f || speed <= code || growth >= f->growth + 3.0f * code)) {
         f->stage = 0;
     }
     else {
@@ -473,9 +473,9 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
         if(f->stage < ROLL_FOLLOW_CONFIRMED) {
             float response = (joint - f->initial_dq) * copysignf(1.0f, drift);
             float load_response = response - (speed - f->initial_speed);
-            bool tracking = response > 4.5f * code && load_response > 2.0f * code;
+            bool tracking = response > 2.5f * code && load_response > 1.8f * code;
             /* 两拍后核对关节与载荷，允许一拍额外的指令延迟 */
-            if(!steady) f->stage = 0;
+            if(!steady && fabsf(change) > 4.0f * code) f->stage = 0;
             else if(f->stage >= 2 && tracking) f->stage = ROLL_FOLLOW_CONFIRMED;
             else if(f->stage < 3) ++f->stage;
             else f->stage = 0;
@@ -483,7 +483,8 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
         /* 不让关节自身的加速不断抬高下一拍允许的外部增速 */
         f->growth = fminf(f->growth, fmaxf(0.0f, growth) + 0.5f * code);
     }
-    float activity = fabsf(roll->last_move) * scale + fabsf(joint) + fabsf(gyro);
+    /* 活动量只计指令和关节变化，载荷角速率已单独核对，避免把底座运动算作自身动作 */
+    float activity = fabsf(roll->last_move) * scale + fabsf(joint);
     f->activity += seconds / (0.090f + seconds) * (activity - f->activity);
     if(f->stage != ROLL_FOLLOW_CONFIRMED) f->tracking_ticks = 0;
     else if(f->tracking_ticks < 3) ++f->tracking_ticks;
@@ -491,9 +492,14 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
     f->load2 = f->load1;
     f->load1 = load;
     f->last_change = change;
+    /* 持续跟随时按两拍均值外推，减速时以当前较小的增量为准 */
+    float predicted = drift;
+    if(smooth && f->stage == ROLL_FOLLOW_CONFIRMED && drift * f->previous > 0.0f) {
+        predicted = copysignf(fminf(speed, fabsf(0.5f * (drift + f->previous))), drift);
+    }
     f->previous = drift;
     f->reference = x;
-    return f->stage && speed > code ? gimbal_clamp(drift, -max_drift, max_drift) : 0.0f;
+    return f->stage && speed > code ? gimbal_clamp(predicted, -max_drift, max_drift) : 0.0f;
 }
 #endif
 
@@ -534,9 +540,10 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     float max_drift = config->axis[GIMBAL_AXIS_ROLL].max_speed * 0.010f;
     float drift = gimbal_roll_preview(roll, axis, x, dq, seconds, max_drift);
     if(roll->follow.stage == ROLL_FOLLOW_CONFIRMED) {
-        /* 同步历史，减速退出后陷波从当前参考继续，保留速率阻尼 */
-        y = x;
-        roll->y1 = roll->x1;
+        /* 确认后用两拍逐步减弱陷波并同步历史，退出时沿当前参考恢复陷波，保留速率阻尼 */
+        float blend = fminf(1.0f, (float)roll->follow.tracking_ticks * 0.5f);
+        y += blend * (x - y);
+        roll->y1 += blend * (roll->x1 - roll->y1);
     }
 #endif
     float damping = 0.020f * (axis->rate + dq / seconds);
