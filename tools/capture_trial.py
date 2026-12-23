@@ -26,7 +26,21 @@ def snapshot(port):
     return data
 
 
-def follow(port, path):
+def follow_config(config, expected):
+    """只核对已选模式，对照版的数字 2 同时用于两种闭环，单看数字不能区分"""
+    if (not re.search(rb"FOLLOW steps=6 next=2 budget_us=[1-9]\d*", config)
+            or b"BENCH manual preset_deg Y/R/P=0/0/0" not in config):
+        raise ValueError("未确认已选六拍跟随台架，未开始采集")
+    labels = re.findall(rb"COMPARE next=(\w+) last=\w+", config)
+    version = re.findall(rb"FOLLOW steps=6 next=2 budget_us=\d+ revision=(\d+)", config)
+    if expected:
+        if version != [b"4"] or labels != [expected]:
+            raise ValueError("对照版本或下次接管的控制器不匹配")
+    elif labels or (version and version != [b"3"]):
+        raise ValueError("对照版需要明确指定 compare-mpc 或 compare-lqr")
+
+
+def follow(port, path, expected=None):
     """保持同一串口会话，退出后先取求解统计，再读冻结的逐拍记录"""
     if path.exists():
         raise ValueError("请为每个试次保留独立文件")
@@ -36,9 +50,7 @@ def follow(port, path):
         command(port, "bench")
         config = receive(port, .55)
         data.extend(config)
-        if (not re.search(rb"FOLLOW steps=6 next=2 budget_us=[1-9]\d*", config)
-                or b"BENCH manual preset_deg Y/R/P=0/0/0" not in config):
-            raise ValueError("未确认六拍台架已选择 B，未开始采集")
+        follow_config(config, expected)
         command(port, "trace tilt")
         ack = receive(port, .55)
         data.extend(ack)
@@ -80,15 +92,25 @@ def follow(port, path):
     if (not totals or not report or not counts or data.count(b"RUN started") != 1 or b"BOOT " in data
             or int(counts[1]) > int(report[1]) or not int(counts[3]) <= int(counts[2]) <= int(report[1])
             or int(report[1]) + int(report[3]) != totals["ROLL"]["attempts"]):
-        raise ValueError("无法将 B 模式统计与首次接管的 ROLL 记录对应")
+        raise ValueError("无法将闭环统计与首次接管的 ROLL 记录对应")
+    selected = re.findall(rb"COMPARE requested=(\w+) accepted=(\d+)", stats)
+    if expected:
+        if len(selected) != 1 or selected[0][0] != expected or not (
+                int(counts[3]) <= int(selected[0][1]) <= int(report[1]) and int(selected[0][1]) > 0):
+            raise ValueError("对照控制器不符或未确认闭环指令提交")
+        print(expected.decode(), "accepted", selected[0][1].decode(), flush=True)
+    elif selected:
+        raise ValueError("不能按旧版 MPC 解释对照记录")
     print(path, report[0].decode(), counts[0].decode(), flush=True)
     if not int(report[1]) or int(report[2]):
-        raise ValueError("本轮未求解或发生回退，不能认定为完整的 MPC 闭环")
+        raise ValueError("本轮未求解或发生回退，不能认定为完整闭环")
     if not int(counts[1]):
         print("没有非零预报，不能评估预报对跟随的影响")
 
 
 def capture(port, action, folder, solver=False):
+    if action in ("compare-mpc", "compare-lqr"):
+        return follow(port, folder / "follow.log", action.split("-")[1].upper().encode("ascii"))
     if action == "follow":
         return follow(port, folder / "follow.log")
     # start 与 dump 分开打开串口，操作者独立决定何时触发和退出
@@ -152,7 +174,7 @@ def capture(port, action, folder, solver=False):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["raw", "tilt", "yaw", "dump", "follow"])
+    p.add_argument("action", choices=["raw", "tilt", "yaw", "dump", "follow", "compare-mpc", "compare-lqr"])
     p.add_argument("folder", type=Path)
     p.add_argument("--port", required=True)
     p.add_argument("--serial", required=True, help="匹配调试器序列号")

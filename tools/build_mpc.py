@@ -22,9 +22,12 @@ def build():
     shaping.add_argument("--notch", action="store_true", help="复现原 3.3 Hz 宽陷波")
     shaping.add_argument("--damped", action="store_true", help="MPC 内采用窄一些的陷波和双速率阻尼")
     shaping.add_argument("--follow", type=int, choices=[6], help="独立 MpcFollow 台架，保留阻尼并外推六拍")
+    parser.add_argument("--compare", action="store_true", help="单独构建可选 MPC 或 LQR 的 ROLL 跟随台架")
     parser.add_argument("--identify-roll", action="store_true", help="固定底座关节辨识，ROLL 保持接管角，仅允许一次 +1° 平滑预设")
     parser.add_argument("--builder", type=Path)
     args = parser.parse_args()
+    if args.compare and not args.follow:
+        parser.error("--compare 需要 --solver --follow 6 和 roll_lq.py 生成的同版增益")
     if (args.budget_us or args.notch or args.damped or args.follow) and not args.solver:
         parser.error("时间预算和陷波需要 --solver")
     if args.follow and (args.identify_roll or args.roll_deg or args.pitch_deg or args.yaw_deg):
@@ -39,9 +42,9 @@ def build():
     if (Path(cfg["rootDir"]).resolve() != ROOT or not required.issubset(cfg["defines"]) or
             any(x.startswith(("GIMBAL_MPC_", "GIMBAL_BENCH_", "GIMBAL_ROLL_BUDGET_US",
                               "GIMBAL_ROLL_NOTCH", "GIMBAL_ROLL_RATE_DAMPING", "GIMBAL_ROLL_IDENTIFY",
-                              "GIMBAL_ROLL_FOLLOW", "GIMBAL_ROLL_HOST")) for x in cfg["defines"])):
+                              "GIMBAL_ROLL_FOLLOW", "GIMBAL_ROLL_COMPARE", "GIMBAL_ROLL_HOST")) for x in cfg["defines"])):
         raise ValueError("需要本仓库的 R26 手动启动 EIDE 参数，先重新构建所选配置")
-    out = Path("build/MpcFollow" if args.follow else "build/MpcBench")
+    out = Path("build") / ("RollCompare" if args.compare else "MpcFollow" if args.follow else "MpcBench")
     out.mkdir(exist_ok=True)
     cfg.update(target=out.name, outDir=str(out), dumpPath=str(out), buildMode="multhread")
     cfg["env"].update(ConfigName=out.name, OutDir=str(out.resolve()), OutDirBase=str(out),
@@ -56,10 +59,16 @@ def build():
         if path.as_posix() not in sources:
             cfg["sourceList"].append(path.as_posix())
     if args.solver:
-        gen = Path("build/roll_follow_qp" if args.follow else "build/roll_qp")
+        gen = Path("build") / ("roll_compare_qp" if args.compare else "roll_follow_qp" if args.follow else "roll_qp")
         if not (gen / "roll_model.h").is_file():
             raise ValueError("缺少模型或求解器")
         header = (gen / "roll_model.h").read_text(encoding="ascii")
+        if args.compare:
+            if "#define ROLL_COMPARE_REVISION 4" not in header.splitlines():
+                raise ValueError("对照台架需要 roll_lq.py 生成的同版增益")
+            cfg["defines"].append("GIMBAL_ROLL_COMPARE")
+        elif "ROLL_COMPARE_REVISION" in header:
+            raise ValueError("对照台架矩阵不能混入原构建")
         if "#define ROLL_OFFSET_GAIN " not in header:
             raise ValueError("旧版模型头缺少偏差参数，请用 roll_mpc.py 重新生成")
         if args.follow:

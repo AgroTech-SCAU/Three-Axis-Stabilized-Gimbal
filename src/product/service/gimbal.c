@@ -101,8 +101,15 @@ static const unsigned bench_degrees[] = { GIMBAL_BENCH_YAW_DEG, GIMBAL_BENCH_ROL
 #error "The solver is only available in MpcBench"
 #endif
 static RollMode bench_next_mode;
+#ifdef GIMBAL_ROLL_COMPARE
+static bool bench_next_lqr;
+#endif
 static struct {
     RollMode requested;
+#ifdef GIMBAL_ROLL_COMPARE
+    bool use_lqr;
+    uint32_t accepted;
+#endif
     uint32_t solves, peak_us, peak_iter, cancelled, rejected, skipped;
 #ifdef GIMBAL_ROLL_FOLLOW
     uint32_t preview, confirmed, applied;
@@ -141,6 +148,9 @@ static void gimbal_capture_hold(void);
 static void gimbal_process_hold(void);
 static void gimbal_process_control(uint32_t now_us);
 static void gimbal_process_console(void);
+#ifdef GIMBAL_ROLL_COMPARE
+static const char* gimbal_roll_label(RollMode mode, bool lqr);
+#endif
 static void gimbal_handle_console_line(void);
 static void gimbal_enter_run(void);
 static void gimbal_enter_manual(void);
@@ -569,6 +579,10 @@ static void gimbal_enter_run(void) {
 #ifdef GIMBAL_MPC_SOLVER
     memset(&bench_stats, 0, sizeof(bench_stats));
     bench_stats.requested = gimbal_state.control.roll.mode = bench_next_mode;
+#ifdef GIMBAL_ROLL_COMPARE
+    bench_stats.use_lqr = gimbal_state.control.roll.use_lqr = bench_next_mode == ROLL_ACTIVE && bench_next_lqr;
+    bench_next_lqr = false;
+#endif
     bench_next_mode = ROLL_BASELINE;
 #endif
     log_info("RUN started");
@@ -998,6 +1012,9 @@ static void gimbal_process_control(uint32_t now_us) {
                 if(s->status != ROLL_SOLVED) bench_stats.failure = *s;
 #ifdef GIMBAL_ROLL_FOLLOW
                 if(s->status == ROLL_SOLVED) {
+#ifdef GIMBAL_ROLL_COMPARE
+                    if(accepted && candidate.roll.mode == ROLL_ACTIVE) ++bench_stats.accepted;
+#endif
                     if(candidate.roll.input.drift != 0.0f) ++bench_stats.preview;
                     if(candidate.roll.follow.stage == ROLL_FOLLOW_CONFIRMED) {
                         ++bench_stats.confirmed;
@@ -1161,6 +1178,13 @@ static const char* gimbal_bench_trial(const char* arg) {
 }
 #endif
 
+#ifdef GIMBAL_ROLL_COMPARE
+static const char* gimbal_roll_label(RollMode mode, bool lqr) {
+    if(mode == ROLL_ACTIVE) return lqr ? "LQR" : "MPC";
+    return mode == ROLL_SHADOW ? "SHADOW" : "R26";
+}
+#endif
+
 static void gimbal_handle_console_line(void) {
 #ifdef GIMBAL_MPC_SOLVER
 #ifdef GIMBAL_ROLL_FOLLOW
@@ -1177,6 +1201,9 @@ static void gimbal_handle_console_line(void) {
         bool saturated = !strcmp(console_line, "bench replay max");
         const GimbalAxisConfig* cfg = &gimbal_config.control.axis[GIMBAL_AXIS_ROLL];
         const RollInput input = {
+#ifdef GIMBAL_ROLL_COMPARE
+            .use_lqr = bench_next_mode == ROLL_ACTIVE && bench_next_lqr,
+#endif
             .error = preview ? 0.0f : saturated ? 0.2f : 5.0f / GIMBAL_RAD_TO_DEG,
 #ifdef GIMBAL_ROLL_FOLLOW
             .drift = preview ? 0.005f : 0.0f,
@@ -1197,18 +1224,32 @@ static void gimbal_handle_console_line(void) {
                  (unsigned long)result.elapsed_us, (unsigned long)result.iterations);
         return;
     }
-    if(!strcmp(console_line, "bench a") || !strcmp(console_line, "bench shadow") || !strcmp(console_line, "bench b")) {
+#ifdef GIMBAL_ROLL_COMPARE
+    const bool choose_lqr = !strcmp(console_line, "bench lqr");
+#else
+    const bool choose_lqr = false;
+#endif
+    const bool active = choose_lqr || !strcmp(console_line, "bench b");
+    if(!strcmp(console_line, "bench a") || !strcmp(console_line, "bench shadow") || active) {
         if(!gimbal_state.manual || !gimbal_state.motors_released || gimbal_state.fault ||
-           (!strcmp(console_line, "bench b") && !gimbal_config.control.roll_budget_us)) {
+           (active && !gimbal_config.control.roll_budget_us)) {
             log_info("BENCH rejected");
             return;
         }
         bench_next_mode = !strcmp(console_line, "bench a") ? ROLL_BASELINE :
-                          (!strcmp(console_line, "bench b") ? ROLL_ACTIVE : ROLL_SHADOW);
+                          (active ? ROLL_ACTIVE : ROLL_SHADOW);
+#ifdef GIMBAL_ROLL_COMPARE
+        bench_next_lqr = choose_lqr;
+        log_info("COMPARE next=%s", gimbal_roll_label(bench_next_mode, bench_next_lqr));
+#endif
         log_info("BENCH selected=%u", (unsigned)bench_next_mode);
         return;
     }
     if(!strcmp(console_line, "bench stats")) {
+#ifdef GIMBAL_ROLL_COMPARE
+        log_info("COMPARE requested=%s accepted=%lu", gimbal_roll_label(bench_stats.requested, bench_stats.use_lqr),
+                 (unsigned long)bench_stats.accepted);
+#endif
 #ifdef GIMBAL_ROLL_FOLLOW
         log_info("FOLLOW steps=%u preview=%lu confirmed=%lu applied=%lu", (unsigned)GIMBAL_ROLL_FOLLOW,
                  (unsigned long)bench_stats.preview, (unsigned long)bench_stats.confirmed,
@@ -1233,8 +1274,15 @@ static void gimbal_handle_console_line(void) {
 #ifdef GIMBAL_MPC_BENCH
     if(!strcmp(console_line, "bench")) {
 #ifdef GIMBAL_ROLL_FOLLOW
+#ifdef GIMBAL_ROLL_COMPARE
+        log_info("COMPARE next=%s last=%s", gimbal_roll_label(bench_next_mode, bench_next_lqr),
+                 gimbal_roll_label(bench_stats.requested, bench_stats.use_lqr));
+        log_info("FOLLOW steps=%u next=%u budget_us=%lu revision=4", (unsigned)GIMBAL_ROLL_FOLLOW,
+                 (unsigned)bench_next_mode, (unsigned long)gimbal_config.control.roll_budget_us);
+#else
         log_info("FOLLOW steps=%u next=%u budget_us=%lu revision=3", (unsigned)GIMBAL_ROLL_FOLLOW,
                  (unsigned)bench_next_mode, (unsigned long)gimbal_config.control.roll_budget_us);
+#endif
 #endif
 #ifdef GIMBAL_ROLL_IDENTIFY
         log_info("BENCH joint=ROLL rise_us=%u delta_deg=1", GIMBAL_ROLL_ID_US);
