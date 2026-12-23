@@ -140,7 +140,8 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT/"build"/"roll-tracking")
     args = parser.parse_args()
     # 只切横滚控制器，三轴仿真统一使用 ac491eb 的 YAW MIT 编码 Kp 16、Kd 40
-    profiles = {"r26": ("GIMBAL_ROLL_BASELINE",), "ac491eb": ()}
+    profiles = {"r26": ("GIMBAL_ROLL_BASELINE",), "ac491eb": (),
+                "tracking": ("GIMBAL_ROLL_BLEND_BENCH", "GIMBAL_ROLL_TRACKING_BENCH")}
     controllers = {tag: controller(args.out/tag, "GIMBAL_HOST_YAW_KD_CODE=40", *flags)
                    for tag, flags in profiles.items()}
     replay_axes(controllers)

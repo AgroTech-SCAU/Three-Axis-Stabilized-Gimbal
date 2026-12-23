@@ -90,8 +90,28 @@ typedef struct {
     uint32_t command_timeout_ms;
 } GimbalAxisConfig;
 
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+typedef struct {
+    float lead_s, innovation_gain, error_gain; /**< 超前时间常数 s，角度预测残差和未执行误差增益 */
+    float brake_limit, drive_limit;           /**< 分别相对原修正量和死区外误差的比例 */
+    float motion_s, energy_s, blend_s;        /**< 运动分离、能量估计和权重平滑时间常数 s */
+    float frequency_hz, inverse_q;            /**< 带通中心频率和品质因数倒数 */
+    float energy_ratio, blend_gain, hold_kp;
+} GimbalRollTrackingConfig;
+
+typedef struct {
+    float lead_mean, load_mean, joint_mean; /**< 同一提交时刻的低通状态 rad */
+    float band_state, low_state;            /**< 状态变量滤波器的两个积分状态 */
+    float band_energy, motion_energy;       /**< 指数加权均方角 rad² */
+    float weight;
+} GimbalRollTracking;
+#endif
+
 typedef struct {
     GimbalAxisConfig axis[GIMBAL_AXIS_COUNT];
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+    GimbalRollTrackingConfig tracking;
+#endif
 #ifdef GIMBAL_MPC_SOLVER
     uint32_t roll_budget_us; /**< 0 仅供离线仿真和旁路测时 */
     float roll_offset_gain, roll_offset_limit; /**< 慢变偏差估计增益与幅值上限 rad */
@@ -167,6 +187,9 @@ typedef struct {
     RollHistory roll;
 #endif
     GimbalKinematics kinematics;
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+    GimbalRollTracking tracking;
+#endif
 #ifdef GIMBAL_ROLL_BLEND_BENCH
     float roll_estimate;    /**< 仅用于横滚位置反馈的短时姿态，单位 rad */
     float roll_last_rate;   /**< 上一 IMU 样本的横滚欧拉角速度，单位 rad/s */

@@ -19,6 +19,13 @@ static float gimbal_error_correction(const GimbalAxisConfig* config, float error
 #ifdef GIMBAL_ROLL_BLEND_BENCH
 static float gimbal_roll_error(GimbalControl* state, const GimbalControlConfig* config, const GimbalMeasurement* measurement);
 #endif
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+static float gimbal_roll_deadband(float error, float width);
+static float gimbal_roll_vibration(GimbalRollTracking* s, const GimbalRollTrackingConfig* c,
+                                   float motion, float dt, float deadband);
+static float gimbal_roll_tracking(GimbalControl* state, const GimbalControlConfig* config, const GimbalMotorFeedback* motor,
+                                  uint32_t now_us, float load, float error, float correction);
+#endif
 static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalControlConfig* config, uint32_t elapsed_us);
 #ifdef GIMBAL_MPC_SOLVER
 static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig* config,
@@ -57,6 +64,10 @@ GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalContr
         return status;
     }
     memset(state, 0, sizeof(*state));
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+    state->tracking.load_mean = measurement->roll;
+    state->tracking.joint_mean = motor[GIMBAL_AXIS_ROLL].position;
+#endif
 #ifdef GIMBAL_ROLL_BLEND_BENCH
     state->roll_estimate = measurement->roll;
     state->roll_last_rate = model.angle_rate[GIMBAL_AXIS_ROLL];
@@ -120,6 +131,9 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
     }
     const float angle[GIMBAL_AXIS_COUNT] = { measurement->yaw, measurement->roll, measurement->pitch };
     float correction[GIMBAL_AXIS_COUNT];
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+    float roll_error = 0.0f;
+#endif
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
         GimbalAxisState* axis = &state->axis[i];
         axis->error = gimbal_wrap(axis->target - angle[i]);
@@ -127,8 +141,8 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
 #ifdef GIMBAL_ROLL_BLEND_BENCH
         /* 保留原始误差供记录，短时估计只用于独立横滚外环 */
         if(i == GIMBAL_AXIS_ROLL && !config->coupled_tilt) {
-            float error = gimbal_roll_error(state, config, measurement);
-            correction[i] = gimbal_error_correction(&config->axis[i], error, axis->rate);
+            roll_error = gimbal_roll_error(state, config, measurement);
+            correction[i] = gimbal_error_correction(&config->axis[i], roll_error, axis->rate);
             continue;
         }
 #endif
@@ -183,6 +197,11 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
             gimbal_update_yaw_feedforward(state, config, elapsed);
             correction[i] += state->yaw_ff_position;
         }
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+        if(i == GIMBAL_AXIS_ROLL && !config->coupled_tilt) {
+            correction[i] = gimbal_roll_tracking(state, config, &motor[i], now_us, measurement->roll, roll_error, correction[i]);
+        }
+#endif
         if(!isfinite(correction[i])) {
             state->running = false;
             return GIMBAL_CONTROL_SINGULAR;
@@ -782,6 +801,21 @@ static bool gimbal_config_valid(const GimbalControlConfig* config) {
        !isfinite(config->yaw_ff_deadband) || config->yaw_ff_deadband < 0.0f) {
         return false;
     }
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+    const GimbalAxisConfig* roll = &config->axis[GIMBAL_AXIS_ROLL];
+    const GimbalRollTrackingConfig* c = &config->tracking;
+    if(roll->direction != 1.0f || roll->ratio != 1.0f || roll->deadband <= 0.0f ||
+       !isfinite(c->lead_s) || c->lead_s <= 0.0f || !isfinite(c->innovation_gain) || !isfinite(c->error_gain) ||
+       !isfinite(c->brake_limit) || c->brake_limit < 0.0f || c->brake_limit > 1.0f ||
+       !isfinite(c->drive_limit) || c->drive_limit < 0.0f ||
+       !isfinite(c->motion_s) || c->motion_s <= 0.0f || !isfinite(c->energy_s) || c->energy_s <= 0.0f ||
+       !isfinite(c->blend_s) || c->blend_s <= 0.0f || !isfinite(c->inverse_q) || c->inverse_q <= 0.0f ||
+       !isfinite(c->frequency_hz) || c->frequency_hz <= 0.0f || c->frequency_hz * roll->max_step_us >= 500000.0f ||
+       !isfinite(c->energy_ratio) || c->energy_ratio < 0.0f || c->energy_ratio >= 1.0f ||
+       !isfinite(c->blend_gain) || c->blend_gain < 0.0f || !isfinite(c->hold_kp) || c->hold_kp < 0.0f) {
+        return false;
+    }
+#endif
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
         const GimbalAxisConfig* axis = &config->axis[i];
         if((axis->direction != 1.0f && axis->direction != -1.0f) || !isfinite(axis->ratio) || axis->ratio <= 0.0f ||
@@ -860,3 +894,67 @@ static float gimbal_error_correction(const GimbalAxisConfig* config, float error
     float magnitude = config->error_reference * powf(fabsf(e) / config->error_reference, config->error_power);
     return config->kp * copysignf(magnitude, e) - config->kd * rate;
 }
+
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+static float gimbal_roll_deadband(float error, float width) {
+    return copysignf(fmaxf(0.0f, fabsf(error) - width), error);
+}
+
+/* 按本次提交间隔离散化二阶带通，带内能量持续占优时才压低快速反馈 */
+static float gimbal_roll_vibration(GimbalRollTracking* s, const GimbalRollTrackingConfig* c,
+                                   float motion, float dt, float deadband) {
+    float w = tanf(3.14159265f * c->frequency_hz * dt);
+    float band = (s->band_state + w * (motion - s->low_state)) / (1.0f + w * (c->inverse_q + w));
+    s->band_state = 2.0f * band - s->band_state;
+    s->low_state += 2.0f * w * band;
+    float pass = c->inverse_q * band;
+    float alpha = dt / (c->energy_s + dt);
+    s->band_energy += alpha * (pass * pass - s->band_energy);
+    s->motion_energy += alpha * (motion * motion - s->motion_energy);
+    /* 用死区平方的 2% 作噪声底，避免静止时用两个接近零的能量直接相除 */
+    float excess = fmaxf(0.0f, s->band_energy - c->energy_ratio * s->motion_energy);
+    float ratio = excess / (s->motion_energy + 0.02f * deadband * deadband);
+    s->weight += dt / (c->blend_s + dt) * (ratio - s->weight);
+    return fminf(1.0f, c->blend_gain * s->weight);
+}
+
+static float gimbal_roll_tracking(GimbalControl* state, const GimbalControlConfig* config, const GimbalMotorFeedback* motor,
+                                  uint32_t now_us, float load, float error, float correction) {
+    const GimbalAxisConfig* tuning = &config->axis[GIMBAL_AXIS_ROLL];
+    const GimbalAxisState* axis = &state->axis[GIMBAL_AXIS_ROLL];
+    const GimbalRollTrackingConfig* c = &config->tracking;
+    GimbalRollTracking* s = &state->tracking;
+    /* 当前手动版横滚编码器为正向、单位速比，已发但还没走完的位移不再重复追赶 */
+    float pending = (motor->target_cancelled ? axis->command_base : axis->command) - motor->position;
+    float e = gimbal_roll_deadband(error, tuning->deadband);
+    float signal = c->innovation_gain * gimbal_wrap(load - state->roll_estimate) + c->error_gain * (e - pending);
+    uint32_t elapsed = now_us - axis->last_command_us;
+    if(elapsed > tuning->max_step_us) {
+        *s = (GimbalRollTracking){ .lead_mean = signal, .load_mean = load, .joint_mean = motor->position };
+        return correction;
+    }
+    float dt = elapsed * 1.0e-6f;
+    s->lead_mean += dt / (c->lead_s + dt) * (signal - s->lead_mean);
+    float lead = signal - s->lead_mean;
+    /* 反向补偿不翻转原修正，同向加速随剩余误差收小 */
+    if(lead * correction < 0.0f) {
+        float limit = c->brake_limit * fabsf(correction);
+        lead = gimbal_clamp(lead, -limit, limit);
+    }
+    if(lead * e > 0.0f) {
+        float limit = c->drive_limit * fabsf(e);
+        lead = gimbal_clamp(lead, -limit, limit);
+    }
+    correction += lead;
+
+    /* 用相同时间常数分离载荷和关节的快变分量，振动时只跟随慢变底座估计 */
+    float alpha = dt / (c->motion_s + dt);
+    s->load_mean += alpha * gimbal_wrap(load - s->load_mean);
+    s->joint_mean += alpha * (motor->position - s->joint_mean);
+    float motion = gimbal_wrap(load - s->load_mean);
+    float blend = gimbal_roll_vibration(s, c, motion, dt, tuning->deadband);
+    float slow_error = gimbal_wrap(axis->error + motion - (motor->position - s->joint_mean));
+    float hold = c->hold_kp * gimbal_roll_deadband(slow_error, tuning->deadband);
+    return correction + blend * (hold - correction);
+}
+#endif
