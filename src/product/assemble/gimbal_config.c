@@ -50,7 +50,7 @@
 #if !defined(GIMBAL_ROLL_BLEND_BENCH) || defined(GIMBAL_ROLL_BASELINE) || defined(GIMBAL_ROLL_IDENTIFY)
 #error "RollTracking requires the standalone RollBlend profile"
 #endif
-#define HT_ROLL_KP 0.63f
+#define HT_ROLL_KP 0.562f
 #elif defined(GIMBAL_ROLL_DAMPING_BENCH) && !defined(GIMBAL_ROLL_BASELINE) && \
     !defined(GIMBAL_ROLL_BLEND_BENCH) && !defined(GIMBAL_MPC_BENCH) && !defined(GIMBAL_MPC_SOLVER)
 #define HT_ROLL_KP 0.7f
@@ -64,8 +64,8 @@
 #error "GIMBAL_ROLL_BLEND_BENCH requires the R26 manual profile without MPC"
 #endif
 #ifdef GIMBAL_ROLL_TRACKING_BENCH
-#define HT_ROLL_KD 0.0215f
-#define HT_ROLL_GOAL_FILTER_S 0.0165f
+#define HT_ROLL_KD 0.0227f
+#define HT_ROLL_GOAL_FILTER_S 0.0117f
 #else
 #define HT_ROLL_KD 0.022f
 #define HT_ROLL_GOAL_FILTER_S 0.015f
@@ -145,14 +145,18 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
             .yaw_ff_hold_us = 20000u,
             .yaw_ff_gain = 0.0f,
 #ifdef GIMBAL_ROLL_TRACKING_BENCH
-            .roll_blend_s = 0.460f,
-            .roll_gyro_weight = 0.70f,
+            .roll_blend_s = 0.400f,
+            .roll_gyro_weight = 0.92f,
             .tracking = {
-                .lead_s = 0.085f, .innovation_gain = 1.28f, .error_gain = 1.08f,
-                .brake_limit = 0.55f, .drive_limit = 0.41f,
-                .motion_s = 0.200f, .energy_s = 0.185f, .blend_s = 0.040f,
-                .frequency_hz = 3.30f, .inverse_q = 0.60f,
-                .energy_ratio = 0.17f, .blend_gain = 7.0f, .hold_kp = 0.40f,
+                .lead_s = 0.068f, .innovation_gain = 1.31f, .error_gain = 1.28f,
+                .brake_limit = 0.38f, .drive_limit = 0.74f,
+                .motion_s = 0.240f, .detector_s = 0.100f,
+                .energy_s = 0.350f, .blend_s = 0.030f,
+                .frequency_hz = 3.30f, .inverse_q = 0.50f,
+                .energy_ratio = 0.26f, .blend_gain = 7.0f, .hold_kp = 0.28f,
+                .base_start = 0.05235988f, .base_span = 0.06981317f, /* 快变分量从 3° 到 7° */
+                .attack_s = 0.023f, .release_s = 0.550f,
+                .base_kp = 0.76f, .base_kd = 0.023f, .previous_weight = 0.36f,
             },
 #elif defined(GIMBAL_ROLL_BLEND_BENCH)
             .roll_blend_s = 0.300f,
@@ -202,7 +206,11 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .protocol_limit = 20.58f,
                     .kp = HT_ROLL_KP,
                     .kd = HT_ROLL_KD,
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+                    .deadband = 0.002268928f, /* 0.13° */
+#else
                     .deadband = 0.0034906585f,
+#endif
                     .error_power = HT_ROLL_ERROR_POWER,
                     .error_reference = 0.052359878f,
                     .max_correction = 3.0f,

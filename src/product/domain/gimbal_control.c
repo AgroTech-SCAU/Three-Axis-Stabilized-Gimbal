@@ -66,7 +66,9 @@ GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalContr
     memset(state, 0, sizeof(*state));
 #ifdef GIMBAL_ROLL_TRACKING_BENCH
     state->tracking.load_mean = measurement->roll;
+    state->tracking.detector_mean = measurement->roll;
     state->tracking.joint_mean = motor[GIMBAL_AXIS_ROLL].position;
+    state->tracking.previous_goal = motor[GIMBAL_AXIS_ROLL].position;
 #endif
 #ifdef GIMBAL_ROLL_BLEND_BENCH
     state->roll_estimate = measurement->roll;
@@ -808,11 +810,16 @@ static bool gimbal_config_valid(const GimbalControlConfig* config) {
        !isfinite(c->lead_s) || c->lead_s <= 0.0f || !isfinite(c->innovation_gain) || !isfinite(c->error_gain) ||
        !isfinite(c->brake_limit) || c->brake_limit < 0.0f || c->brake_limit > 1.0f ||
        !isfinite(c->drive_limit) || c->drive_limit < 0.0f ||
-       !isfinite(c->motion_s) || c->motion_s <= 0.0f || !isfinite(c->energy_s) || c->energy_s <= 0.0f ||
+       !isfinite(c->motion_s) || c->motion_s <= 0.0f || !isfinite(c->detector_s) || c->detector_s <= 0.0f ||
+       !isfinite(c->energy_s) || c->energy_s <= 0.0f ||
        !isfinite(c->blend_s) || c->blend_s <= 0.0f || !isfinite(c->inverse_q) || c->inverse_q <= 0.0f ||
        !isfinite(c->frequency_hz) || c->frequency_hz <= 0.0f || c->frequency_hz * roll->max_step_us >= 500000.0f ||
        !isfinite(c->energy_ratio) || c->energy_ratio < 0.0f || c->energy_ratio >= 1.0f ||
-       !isfinite(c->blend_gain) || c->blend_gain < 0.0f || !isfinite(c->hold_kp) || c->hold_kp < 0.0f) {
+       !isfinite(c->blend_gain) || c->blend_gain < 0.0f || !isfinite(c->hold_kp) || c->hold_kp < 0.0f ||
+       !isfinite(c->base_start) || c->base_start < 0.0f || !isfinite(c->base_span) || c->base_span <= 0.0f ||
+       !isfinite(c->attack_s) || c->attack_s <= 0.0f || !isfinite(c->release_s) || c->release_s <= 0.0f ||
+       !isfinite(c->base_kp) || c->base_kp < 0.0f || !isfinite(c->base_kd) || c->base_kd < 0.0f ||
+       !isfinite(c->previous_weight) || c->previous_weight < 0.0f || c->previous_weight > 0.5f) {
         return false;
     }
 #endif
@@ -930,7 +937,8 @@ static float gimbal_roll_tracking(GimbalControl* state, const GimbalControlConfi
     float signal = c->innovation_gain * gimbal_wrap(load - state->roll_estimate) + c->error_gain * (e - pending);
     uint32_t elapsed = now_us - axis->last_command_us;
     if(elapsed > tuning->max_step_us) {
-        *s = (GimbalRollTracking){ .lead_mean = signal, .load_mean = load, .joint_mean = motor->position };
+        *s = (GimbalRollTracking){ .lead_mean = signal, .load_mean = load, .detector_mean = load, .joint_mean = motor->position,
+                                   .previous_goal = motor->position + correction };
         return correction;
     }
     float dt = elapsed * 1.0e-6f;
@@ -952,9 +960,25 @@ static float gimbal_roll_tracking(GimbalControl* state, const GimbalControlConfi
     s->load_mean += alpha * gimbal_wrap(load - s->load_mean);
     s->joint_mean += alpha * (motor->position - s->joint_mean);
     float motion = gimbal_wrap(load - s->load_mean);
-    float blend = gimbal_roll_vibration(s, c, motion, dt, tuning->deadband);
-    float slow_error = gimbal_wrap(axis->error + motion - (motor->position - s->joint_mean));
+    float base = motion - (motor->position - s->joint_mean);
+    /* 大幅运动时逐渐改用原始角度反馈，急停后缓慢恢复超前项，避免继续追赶旧误差 */
+    float level = gimbal_clamp((fabsf(base) - c->base_start) / c->base_span, 0.0f, 1.0f);
+    float tau = level > s->base_weight ? c->attack_s : c->release_s;
+    s->base_weight += dt / (dt + tau) * (level - s->base_weight);
+    float direct = c->base_kp * gimbal_roll_deadband(axis->error, tuning->deadband) - c->base_kd * axis->rate;
+    correction += s->base_weight * (direct - correction);
+
+    /* 急停时慢变偏移仍大，单独去掉局部均值，避免它掩盖刚出现的窄带振动 */
+    s->detector_mean += dt / (c->detector_s + dt) * gimbal_wrap(load - s->detector_mean);
+    float blend = gimbal_roll_vibration(s, c, gimbal_wrap(load - s->detector_mean), dt, tuning->deadband);
+    float slow_error = gimbal_wrap(axis->error + base);
     float hold = c->hold_kp * gimbal_roll_deadband(slow_error, tuning->deadband);
-    return correction + blend * (hold - correction);
+    correction += blend * (hold - correction);
+
+    /* 对关节目标做两拍加权，衰减 100 Hz 提交时逐拍正负交替的分量 */
+    float goal = motor->position + correction;
+    correction += c->previous_weight * (s->previous_goal - goal);
+    s->previous_goal = goal;
+    return correction;
 }
 #endif
