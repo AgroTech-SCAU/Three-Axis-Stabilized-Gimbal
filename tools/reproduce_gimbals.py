@@ -108,14 +108,53 @@ def check_geometry(dll, count=4096):
     return result
 
 
+def yuntai_probe(path, out):
+    """单独编译上游有效控制函数，在速度限位和驱动入口之前读取原始输出"""
+    file = "Applications/Src/motor_control.c"
+    pinned(path, "17907a29c220a16feab082dd6ddeafa1a6919e91", [file, "Core/Src/app_freertos.c"])
+    src = (path / file).read_text(encoding="utf8")
+    globals_start = src.index("\nfloat motor0_out")
+    control = src.index("\nvoid Motor_Balance_Control(void)\n{")
+    # 保留源文件原有系数、重力项、静态历史、限幅和控制逻辑，只提供 IMU 数值
+    source = ("#include <math.h>\n#include <stdint.h>\nstruct { float roll,pitch,yaw; } euler;\n"
+              + src[globals_start:src.index("\nstatic float NormalizeAngle")]
+              + src[control:src.index("\n}", control)+2])
+    dll = out / ("yuntai.dll" if sys.platform == "win32" else "yuntai.so")
+    subprocess.run(["gcc", "-std=gnu11", "-shared", "-O2", "-fPIC", "-x", "c", "-", "-lm", "-o", dll],
+                   input=source.encode("utf8"), check=True)
+    lib = ct.CDLL(str(dll.resolve()))
+    lib.Motor_Balance_Control.restype = None
+    enabled = ct.c_ubyte.in_dll(lib, "Balance_Mode_Enable")
+    euler = (ct.c_float * 3).in_dll(lib, "euler")
+    outputs = [ct.c_float.in_dll(lib, f"motor{j}_out") for j in range(3)]
+    goals = [ct.c_float.in_dll(lib, f"Target_{axis}_Angle") for axis in ("Roll", "Pitch", "Yaw")]
+    rows = []
+    for on, tilt, error in [(0, 0, 1), (1, 0, 0), (1, 0, 1), (1, 0, -1), (1, 15, 0), (1, -15, 0)]:
+        enabled.value = on
+        for i, goal in enumerate(goals):
+            goal.value = tilt
+            euler[i] = tilt - error
+        # 第二拍保持相同输入，排除目标改变瞬间的差分项
+        lib.Motor_Balance_Control()
+        lib.Motor_Balance_Control()
+        speed = [v.value for v in outputs]
+        np.testing.assert_allclose(speed, np.deg2rad(error * enabled.value) * np.array([28, 30, 40]), atol=1e-5)
+        rows.append(dict(enabled=enabled.value, target_deg=tilt, error_deg=error,
+                         yaw_rad_s=speed[0], roll_rad_s=speed[1], pitch_rad_s=speed[2]))
+    write_rows(out / "yuntai.csv", rows)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sources", type=Path, required=True, help="含 thesis 与 openbgc 两个检出目录")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--yuntai", action="store_true", help="额外读取 yuntai 目录，核对速度控制接口")
     p.add_argument("--reuse-table", action="store_true", help="使用本次已完成的上游 Node 输出")
     args = p.parse_args()
     verify(args.sources)
     args.out.mkdir(exist_ok=True, parents=True)
+    if args.yuntai:
+        yuntai_probe(args.sources/"yuntai", args.out)
     if not args.reuse_table:
         node_table(args.sources / "thesis", args.out)
     if "10 tests passed" not in (args.out / "test.txt").read_text(encoding="utf8"):
