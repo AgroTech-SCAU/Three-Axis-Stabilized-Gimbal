@@ -38,14 +38,14 @@
 #define DM_RESUME_MODE_BUDGET_MS 110u
 #define DM_FEEDBACK_STALE_TIMEOUT_MS 500u
 #define DM_STALE_LOG_PERIOD_MS 1000u
-/* R26 手动版只提高 YAW 的 MIT 刚度，12 位编码由 16 增至 18，历史对照版保持原值 */
+/* R26 手动版单独设置 YAW 的 MIT 位置增益，各版本共用速度阻尼和前馈 */
 #if defined(GIMBAL_YAW_STIFFNESS_BENCH) && defined(GIMBAL_ROLL_DAMPING_BENCH) && \
     !defined(GIMBAL_MPC_BENCH) && !defined(GIMBAL_ROLL_BLEND_BENCH)
-#define DM_GIMBAL_MIT_KP 2.25f
+#define DM_GIMBAL_MIT_KP 5.0f
 #else
 #define DM_GIMBAL_MIT_KP 2.0f
 #endif
-#define DM_GIMBAL_MIT_KD 0.02f
+#define DM_GIMBAL_MIT_KD 0.01f
 #define DM_GIMBAL_MIT_TORQUE_FF 0.0f
 volatile float g_yaw_velocity = 0.0f;
 typedef enum {
