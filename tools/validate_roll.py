@@ -13,7 +13,8 @@ import gimbal_compare as gc
 from compare_gimbal_references import scenarios, windows
 from reproduce_gimbals import THESIS, pinned, write_rows
 from roll_compare import closed_loop
-from roll_mpc import QUANTUM, select_model
+from roll_lq import design
+from roll_mpc import QUANTUM, STEP, RollQP, select_model
 
 MODES = {"R26": 0, "MPC": 2, "LQR": 3, "LQG": 4}
 COMBINED = ("turn", "circle", "swing", "brake", "fast", "fast400", "wide")
@@ -110,25 +111,71 @@ def summary(blocks):
             yield row
 
 
-def sweep(folder, model):
-    """固定载荷角不变，单轴附加模态与三轴对照分开记录，停止后另观察 4.5 s"""
+def single_axis(folder):
     import sys
     lib = ct.CDLL(str(folder / "host" / ("roll.dll" if sys.platform == "win32" else "roll.so")))
     lib.roll_host_start.argtypes = [ct.c_int]
     lib.roll_host_step.argtypes = [ct.c_uint32, *([ct.c_float]*4), ct.c_int, ct.POINTER(ct.c_float)]
     lib.roll_host_preview.argtypes = [ct.POINTER(ct.c_float)]
     lib.roll_host_preview.restype = None
+    return lib
+
+
+def check_steps(lib, model):
+    """独立按输入重算两条控制律，同时检查取消、断续反馈、换目标和旁路"""
+    feedback, _ = design(model)
+    qp = RollQP(model, 15, iterations=1000, damping=60, offset=True, preview_steps=6)
+    t = np.arange(900) * .01
+    angle = .22*np.sin(7*t)*np.sin(1.7*t)**2
+    encoder = QUANTUM*np.rint(.13*np.sin(7*t-.23)/QUANTUM)
+    encoder[:2] = 0.
+    for mode in (0, 1, 2, 3):
+        if not lib.roll_host_start(mode):
+            raise ValueError("主机入口启动失败")
+        commands, errors = [], []
+        us = 0
+        out, preview = (ct.c_float*7)(), (ct.c_float*3)()
+        for i, (q, y) in enumerate(zip(encoder, angle, strict=True)):
+            us += 20000 if i == 202 else 10000
+            if not lib.roll_host_step(us, q, y, 0., .01 if 525 <= i < 610 else 0., i == 184, out):
+                raise ValueError("未提交测试样本")
+            lib.roll_host_preview(preview)
+            u, status, move, _, anchor, _, error = out
+            commands.append(u)
+            reset = i in (0, 184, 202, 525, 610)
+            if status != int(bool(mode) and not reset) or (reset and any(preview)):
+                raise ValueError(f"错误的求解状态或未清空预报 {mode} {i} {status}")
+            if mode >= 2 and status:
+                state = np.array([q-encoder[i-1], anchor-q, prev_move])
+                if mode == 2:
+                    expected, _ = qp.solve(state, error, q, anchor, drift=preview[0])
+                else:
+                    expected = np.clip(feedback @ np.r_[state, error + 5*preview[0]], -STEP, STEP)
+                errors.append(abs(expected-move) / QUANTUM)
+            prev_move = u-anchor
+        if not mode:
+            baseline = commands
+        elif mode == 1:
+            np.testing.assert_array_equal(baseline, commands)
+        else:
+            if not np.isfinite(errors).all() or max(errors) >= 1:
+                raise ValueError(f"首拍偏差超过一个位置码 {mode} {max(errors)}")
+            yield dict(mode="MPC" if mode == 2 else "LQR", steps=len(errors), max_diff_codes=max(errors))
+
+
+def sweep(lib, model):
+    """固定载荷角目标，单轴附加模态与三轴对照分开记录，停止后另观察 4.5 s"""
     x = np.minimum(1., np.arange(1, 331)/30)
     ramp = x**3 * (10 - 15*x + 6*x*x)
     frequencies = (2.3, 2.8, 3., 3.3, 3.6, 3.8, 4.3, 5., 6.)
     for hz, radius, delay, angle, kind, mode in itertools.product(
-            frequencies, (.94, .963, .978), (0, 1), (1., 5., 15.), ("joint", "motion"), (2, 3)):
+            frequencies, (.94, .963, .978), (0, 1), (1., 5., 15.), ("joint", "motion"), (0, 2, 3)):
         amp = np.deg2rad(angle)
         servo = model if kind == "joint" else gc.MOTION[0]
         scores, rows = closed_loop(lib, servo, (amp, len(x), 0), delay, mode, resonance=(hz, radius),
                                    profile=amp*ramp)
         error = np.asarray(rows)[29:, 1]
-        yield dict(mode="MPC" if mode == 2 else "LQR", hz=hz, radius=radius, delay=delay, angle=angle,
+        yield dict(mode={0: "R26", 2: "MPC", 3: "LQR"}[mode], hz=hz, radius=radius, delay=delay, angle=angle,
                    servo=kind, peak=float(np.abs(error).max()), overshoot=max(0., float(error.max())),
                    tail_pp=float(np.ptp(error[-50:])), residual=float(np.abs(error[-50:]).max()),
                    failures=scores["failures"])
@@ -156,8 +203,10 @@ def main():
     write_rows(args.out/"runs.csv", [r for block in blocks for r in block])
     rows = list(summary(blocks))
     write_rows(args.out/"summary.csv", rows)
+    lib = single_axis(args.out)
+    write_rows(args.out/"checks.csv", list(check_steps(lib, model)))
     if args.sweep:
-        write_rows(args.out/"sweep.csv", list(sweep(args.out, model)))
+        write_rows(args.out/"sweep.csv", list(sweep(lib, model)))
     for r in rows:
         if r["mode"] in ("MPC", "LQR"):
             print(r["group"], r["mode"], r["paired"], r["new_exit"], r["fallback"],
