@@ -28,7 +28,7 @@
 #define DM_MODE_RETRY_FOREVER_DELAY_MS 2000u
 #define DM_CAN_DIAG_LOG_PERIOD_MS 1000u
 #define DM_TARGET_TX_PERIOD_US 3000u
-#define DM_TARGET_TX_RETRY_US  1000u
+#define DM_TARGET_TX_RETRY_US 1000u
 #define DM_RELEASE_PERIOD_MS 20u
 #define DM_RELEASE_FEEDBACK_MAX_AGE_MS 200u
 #define DM_RESUME_FEEDBACK_MAX_AGE_MS 20u
@@ -41,11 +41,11 @@
 /* R26 手动版单独设置 YAW 的 MIT 位置增益，各版本共用速度阻尼和前馈 */
 #if defined(GIMBAL_YAW_STIFFNESS_BENCH) && defined(GIMBAL_ROLL_DAMPING_BENCH) && \
     !defined(GIMBAL_MPC_BENCH) && !defined(GIMBAL_ROLL_BLEND_BENCH)
-#define DM_GIMBAL_MIT_KP 5.0f
+#define DM_GIMBAL_MIT_KP 2.0f
 #else
 #define DM_GIMBAL_MIT_KP 2.0f
 #endif
-#define DM_GIMBAL_MIT_KD 0.01f
+#define DM_GIMBAL_MIT_KD 0.05f
 #define DM_GIMBAL_MIT_TORQUE_FF 0.0f
 volatile float g_yaw_velocity = 0.0f;
 typedef enum {
@@ -375,7 +375,8 @@ void assemble_dm_motor_process(void) {
     if(updated && s_runtime_state == DM_RUNTIME_WAIT_FEEDBACK && s_enabled && !s_fault_latched &&
        feedback.error_code == 0x01u && (int32_t)(feedback_sequence - s_enable_feedback_sequence) > 0) {
         dm_try_enter_ready(now, &feedback);
-        if(s_release_requested) return;
+        if(s_release_requested)
+            return;
     }
 
     if(s_external_target_active &&
@@ -407,17 +408,21 @@ void assemble_dm_motor_process(void) {
 }
 
 GimbalTxResult assemble_dm_motor_submit_due_target(float* position_rad) {
-    if(!assemble_dm_motor_is_ready()) return GIMBAL_TX_IDLE;
+    if(!assemble_dm_motor_is_ready())
+        return GIMBAL_TX_IDLE;
     uint32_t now_us = delay_now_us();
     uint32_t interval = s_target_tx_retry ? DM_TARGET_TX_RETRY_US : DM_TARGET_TX_PERIOD_US;
-    if(now_us - s_last_target_attempt_us < interval) return GIMBAL_TX_IDLE;
+    if(now_us - s_last_target_attempt_us < interval)
+        return GIMBAL_TX_IDLE;
     /* 此轮让出总线不推进时钟，不占用发送失败的重试机会 */
-    if(!assemble_periodic_slot_ready(GIMBAL_AXIS_YAW)) return GIMBAL_TX_IDLE;
+    if(!assemble_periodic_slot_ready(GIMBAL_AXIS_YAW))
+        return GIMBAL_TX_IDLE;
 
     *position_rad = s_target_position;
     if(s_external_target_active && s_last_sent_target_valid) {
         uint32_t elapsed_us = now_us - s_last_target_queued_us;
-        if(elapsed_us > DM_TARGET_TX_PERIOD_US) elapsed_us = DM_TARGET_TX_PERIOD_US;
+        if(elapsed_us > DM_TARGET_TX_PERIOD_US)
+            elapsed_us = DM_TARGET_TX_PERIOD_US;
         float step = s_run_max_speed * ((float)elapsed_us * 1.0e-6f);
         *position_rad = fminf(fmaxf(*position_rad, s_last_sent_target - step), s_last_sent_target + step);
     }
@@ -497,11 +502,14 @@ bool assemble_dm_motor_is_released(void) {
 
 static void dm_process_released(uint32_t now_ms) {
     /* 本机 0xCC 回包与 MIT 方向相反，释放期间只用 0xFD 返回的失能位置 */
-    if(now_ms - s_last_release_tx_ms < DM_RELEASE_PERIOD_MS || !can_tx_ready(&hfdcan1)) return;
-    if(s_release_command_sent && !assemble_motor_slot_ready()) return;
+    if(now_ms - s_last_release_tx_ms < DM_RELEASE_PERIOD_MS || !can_tx_ready(&hfdcan1))
+        return;
+    if(s_release_command_sent && !assemble_motor_slot_ready())
+        return;
     uint32_t sequence = s_feedback_sequence;
     s_last_release_tx_ms = now_ms;
-    if(dm_motor_queue_disable(DM_GIMBAL_LOGICAL_ID) != MOTOR_STATUS_OK) return;
+    if(dm_motor_queue_disable(DM_GIMBAL_LOGICAL_ID) != MOTOR_STATUS_OK)
+        return;
     if(!s_release_command_sent) {
         s_release_feedback_sequence = sequence;
         s_release_command_sent = true;
@@ -514,9 +522,12 @@ static void dm_process_released(uint32_t now_ms) {
 
 static void dm_abort_resume(const char* reason) {
     const char* phase = "enabled";
-    if(s_runtime_state == DM_RUNTIME_WAIT_AUTO_MODE) phase = "mode";
-    else if(s_runtime_state == DM_RUNTIME_WAIT_RESUME_FEEDBACK) phase = "position";
-    else if(s_runtime_state == DM_RUNTIME_WAIT_PRELOAD_FEEDBACK) phase = "preload";
+    if(s_runtime_state == DM_RUNTIME_WAIT_AUTO_MODE)
+        phase = "mode";
+    else if(s_runtime_state == DM_RUNTIME_WAIT_RESUME_FEEDBACK)
+        phase = "position";
+    else if(s_runtime_state == DM_RUNTIME_WAIT_PRELOAD_FEEDBACK)
+        phase = "preload";
     log_warn("DM resume stop phase=%s reason=%s", phase, reason);
     assemble_dm_motor_set_released(true);
 }
@@ -606,8 +617,10 @@ static void dm_process_resume(uint32_t now_ms) {
     if(!valid || !s_resume_disable_sent || age > DM_RESUME_FEEDBACK_MAX_AGE_MS)
         return;
     uint32_t previous = s_runtime_state == DM_RUNTIME_WAIT_FEEDBACK
-                            ? s_enable_feedback_sequence : s_resume_feedback_sequence;
-    if((int32_t)(sequence - previous) <= 0) return;
+                            ? s_enable_feedback_sequence
+                            : s_resume_feedback_sequence;
+    if((int32_t)(sequence - previous) <= 0)
+        return;
     if(!(current.valid & BUS_MOTOR_FEEDBACK_POSITION) || !isfinite(current.position) ||
        !s_resume_limits_valid || current.position < s_resume_min_position ||
        current.position > s_resume_max_position) {
@@ -635,13 +648,15 @@ static void dm_process_resume(uint32_t now_ms) {
         log_info("DM resume wait enabled");
         return;
     }
-    if(now_ms - s_resume_last_tx_ms < DM_RESUME_RETRY_MS) return;
+    if(now_ms - s_resume_last_tx_ms < DM_RESUME_RETRY_MS)
+        return;
     if(s_runtime_state == DM_RUNTIME_WAIT_RESUME_FEEDBACK) {
         if(current.error_code != 0x00u) {
             s_resume_wait_reason = "disabled feedback";
             return;
         }
-        if(!assemble_motor_slot_ready() || s_fault_pending || sequence != s_feedback_sequence) return;
+        if(!assemble_motor_slot_ready() || s_fault_pending || sequence != s_feedback_sequence)
+            return;
         s_resume_last_tx_ms = now_ms;
         if(dm_send_impedance_target(current.position, 0.0f) != MOTOR_STATUS_OK) {
             s_resume_wait_reason = "preload busy";
@@ -652,7 +667,8 @@ static void dm_process_resume(uint32_t now_ms) {
         s_resume_wait_reason = "preload feedback";
         return;
     }
-    if(s_runtime_state != DM_RUNTIME_WAIT_FEEDBACK || current.error_code != 0x01u) return;
+    if(s_runtime_state != DM_RUNTIME_WAIT_FEEDBACK || current.error_code != 0x01u)
+        return;
     s_resume_last_tx_ms = now_ms;
     if(dm_send_impedance_target(current.position, 0.0f) != MOTOR_STATUS_OK) {
         s_resume_wait_reason = "hold busy";
@@ -855,10 +871,12 @@ static void dm_log_can_diagnostic(const char* action) {
 static bool dm_motor_can_send(uint32_t id, const uint8_t* data, uint8_t len) {
 #ifdef GIMBAL_PASSIVE_BENCH
     static const uint8_t disable[] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFD };
-    if(id != DM_GIMBAL_CAN_ID || len != sizeof(disable) || memcmp(data, disable, len) != 0) return false;
+    if(id != DM_GIMBAL_CAN_ID || len != sizeof(disable) || memcmp(data, disable, len) != 0)
+        return false;
 #endif
     /* dm_ok 的 can_send() 始终发送 Classical CAN + BRS OFF */
-    if(can_send_classic(&hfdcan1, id, data, len) != STM32_HAL_CAN_OK) return false;
+    if(can_send_classic(&hfdcan1, id, data, len) != STM32_HAL_CAN_OK)
+        return false;
     assemble_motor_tx_note();
     return true;
 }
@@ -908,8 +926,12 @@ static void dm_motor_can_rx_callback(FDCAN_HandleTypeDef* hcan,
     }
     if(assemble_trace_active()) {
         GimbalTraceFrame frame = {
-            .event = event, .axis = GIMBAL_AXIS_YAW, .event_us = rx_us,
-            .id = header->Identifier, .dlc = 8u, .sequence = s_feedback_sequence,
+            .event = event,
+            .axis = GIMBAL_AXIS_YAW,
+            .event_us = rx_us,
+            .id = header->Identifier,
+            .dlc = 8u,
+            .sequence = s_feedback_sequence,
         };
         memcpy(frame.data, data, sizeof(frame.data));
         assemble_trace_push(&frame);
@@ -959,7 +981,8 @@ bool assemble_dm_motor_get_feedback_snapshot(BusMotorFeedback* feedback) {
 
 /* Interface plumbing only; control tuning lives in gimbal_control.c */
 bool assemble_dm_motor_read_feedback(MotorExecutionFeedback* sample) {
-    if(sample == NULL) return false;
+    if(sample == NULL)
+        return false;
     uint32_t key = __get_PRIMASK();
     __disable_irq();
     bool valid = s_feedback_seen;
@@ -972,11 +995,13 @@ bool assemble_dm_motor_read_feedback(MotorExecutionFeedback* sample) {
     return valid;
 }
 bool assemble_dm_motor_get_feedback_snapshot_age(BusMotorFeedback* feedback, uint32_t* age_ms) {
-    if(feedback == NULL || age_ms == NULL) return false;
+    if(feedback == NULL || age_ms == NULL)
+        return false;
     MotorExecutionFeedback sample;
     bool valid = assemble_dm_motor_read_feedback(&sample);
     *age_ms = sample.age_ms;
-    if(valid) *feedback = sample.feedback;
+    if(valid)
+        *feedback = sample.feedback;
     return valid;
 }
 bool assemble_dm_motor_set_target_position_guarded(float position, float speed, uint32_t timeout_ms) {

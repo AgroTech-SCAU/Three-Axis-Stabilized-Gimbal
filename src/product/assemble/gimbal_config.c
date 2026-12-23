@@ -5,8 +5,8 @@
 #endif
 
 /* 关节工作范围以机械中位为零，单位 rad，所有启动方式共用 */
-#define YAW_LIMIT_RAD  2.094395102f  /**< ±120° */
-#define TILT_LIMIT_RAD 1.570796327f  /**< ROLL 与 PITCH 均为 ±90° */
+#define YAW_LIMIT_RAD 2.094395102f  /**< ±120° */
+#define TILT_LIMIT_RAD 1.570796327f /**< ROLL 与 PITCH 均为 ±90° */
 
 /* 兼容 R12 的构建参数，保留手动启动约束 */
 #if defined(GIMBAL_YAW_UNITY_BENCH) && (!defined(GIMBAL_MANUAL_BENCH) || defined(GIMBAL_PASSIVE_BENCH))
@@ -23,12 +23,12 @@
 #endif
 #ifdef GIMBAL_YAW_STIFFNESS_BENCH
 /* R25 小幅提高位置增益和压缩尺度，配合阻尼抑制卸载回摆 */
-#define YAW_POSITION_KP  2.85f
-#define YAW_RATE_KD      0.33f
+#define YAW_POSITION_KP 2.85f
+#define YAW_RATE_KD 0.33f
 #define YAW_RESPONSE_RAD 0.57595865f /* 33° */
 #else
-#define YAW_POSITION_KP  2.70f
-#define YAW_RATE_KD      0.29f
+#define YAW_POSITION_KP 2.70f
+#define YAW_RATE_KD 0.29f
 #define YAW_RESPONSE_RAD 0.55850536f /* 32° */
 #endif
 #elif defined(GIMBAL_YAW_KP_110_BENCH)
@@ -48,7 +48,7 @@
 /* 手动版只减小横滚姿态误差修正量，历史基线与独立对照保持原增益 */
 #if defined(GIMBAL_ROLL_DAMPING_BENCH) && !defined(GIMBAL_ROLL_BASELINE) && \
     !defined(GIMBAL_ROLL_BLEND_BENCH) && !defined(GIMBAL_MPC_BENCH) && !defined(GIMBAL_MPC_SOLVER)
-#define HT_ROLL_KP 0.85f
+#define HT_ROLL_KP 0.7f
 #else
 #define HT_ROLL_KP 1.0f
 #endif
@@ -61,7 +61,7 @@
 #define HT_ROLL_KD 0.022f
 #define HT_ROLL_GOAL_FILTER_S 0.015f
 #elif defined(GIMBAL_ROLL_DAMPING_BENCH)
-#define HT_ROLL_KD 0.012f
+#define HT_ROLL_KD 0.015f
 #define HT_ROLL_GOAL_FILTER_S 0.020f
 #else
 #define HT_ROLL_KD 0.001f
@@ -78,13 +78,13 @@
 /* R15 与 R16 均采用线性修正，只改变两轴共用的位置步长和速度指令上限 */
 #define HT_ROLL_ERROR_POWER 1.0f
 #ifdef GIMBAL_HT_SPEED_314_BENCH
-#define HT_CONTROL_SPEED    3.14f
+#define HT_CONTROL_SPEED 3.14f
 #else
-#define HT_CONTROL_SPEED    2.0f
+#define HT_CONTROL_SPEED 2.0f
 #endif
 #else
 #define HT_ROLL_ERROR_POWER 1.1f
-#define HT_CONTROL_SPEED    1.5f
+#define HT_CONTROL_SPEED 1.5f
 #endif
 
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
