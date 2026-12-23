@@ -21,8 +21,14 @@ static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalCont
 static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig* config,
                                 const GimbalMotorFeedback* motor, float lower, float upper, float step);
 #ifdef GIMBAL_ROLL_FOLLOW
+#ifdef GIMBAL_ROLL_COMPARE
+static void gimbal_roll_blend(RollFollow* f, float q, float dq, float change, float load, float scale, float code);
+static float gimbal_track_roll(RollHistory* roll, const GimbalAxisState* axis, float q, float dq,
+                               float seconds, float step, float* drift);
+#else
 static bool gimbal_roll_rate_matches(const RollFollow* f, float load, float gyro, float code);
 static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis, float x, float dq, float seconds, float max_drift);
+#endif
 #endif
 #endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
@@ -428,7 +434,107 @@ static GimbalControlStatus gimbal_validate(const GimbalControlConfig* config, co
     return GIMBAL_CONTROL_OK;
 }
 
-#ifdef GIMBAL_ROLL_FOLLOW
+#ifdef GIMBAL_ROLL_COMPARE
+/* 对比刚性和三种附加响应下关节目标二阶差分的快速变化，模型输出只用于分配滤波权重 */
+static void gimbal_roll_blend(RollFollow* f, float q, float dq, float change, float load, float scale, float code) {
+    /* 100 Hz 采样下的二阶递推系数 2r cos(2πfT)，半径 0.963，频率约 2.4、3.3、5.5 Hz */
+    static const float pole[] = {1.904144f, 1.884746f, 1.812133f};
+    float accel = change - f->previous;
+    f->rigid_change += 0.18f * (fabsf(accel - f->impulse) - f->rigid_change);
+    f->impulse += 0.4f * (accel - f->impulse);
+    for(unsigned i = 0; i < 3; ++i) {
+        float response = pole[i] * f->response[i] - 0.927369f * f->response_old[i] +
+                         (1.0f - pole[i] + 0.927369f) * (q - dq);
+        float flexible = (response - f->response[i]) * scale - load;
+        f->response_old[i] = f->response[i];
+        f->response[i] = response;
+        float bend = flexible - f->response_step[i];
+        f->curvature[i] += 0.18f * (fabsf(bend - f->deviation[i]) - f->curvature[i]);
+        f->deviation[i] += 0.4f * (bend - f->deviation[i]);
+        f->response_step[i] = flexible;
+    }
+    f->flexible_change = fminf(f->curvature[0], fminf(f->curvature[1], f->curvature[2]));
+    if(f->rigid_change > 1.4f * code + 1.95f * f->flexible_change && fabsf(dq) > 1.5f * code) {
+        if(f->evidence < 3u) ++f->evidence;
+    }
+    else f->evidence = 0;
+
+    /* 连续快速换向也逐步恢复陷波，单次起步或急停不凭一个样本切换 */
+    f->slope += 0.35f * (change - f->slope);
+    if(f->since_reversal < 1000u) ++f->since_reversal;
+    if((f->slope > code && f->direction <= 0) || (f->slope < -code && f->direction >= 0)) {
+        f->direction = f->slope > 0.0f ? 1 : -1;
+        if(f->since_reversal >= 20u) f->reversals = 0;
+        else if(f->reversals < 4u) ++f->reversals;
+        f->since_reversal = 0;
+    }
+    /* 持续换向或停住时保留宽陷波，下一次长间隔换向后再倒计时 */
+    if(f->reversals >= 4u || (f->reversals >= 2u && f->attenuate)) f->hold = 100u;
+    else if(f->hold) --f->hold;
+    if(f->evidence >= 3u || f->hold) f->attenuate = true;
+    else if(f->curvature[1] > 0.6f * code + 1.10f * f->rigid_change) f->attenuate = false;
+    if(fabsf(f->slope) > 2.5f * code && fabsf(change) > 2.0f * code) f->moving = true;
+    f->blend += 0.50f * ((!f->moving || f->attenuate ? 1.0f : 0.0f) - f->blend);
+    bool broad = f->hold || (f->attenuate && f->curvature[1] > 1.3f * f->flexible_change);
+    f->wide += 0.45f * ((broad ? 1.0f : 0.0f) - f->wide);
+}
+
+/* 用相邻载荷样本的变化量做阻尼，和编码器差分覆盖同一拍，目标变化及反馈中断时重新建窗 */
+static float gimbal_track_roll(RollHistory* roll, const GimbalAxisState* axis, float q, float dq,
+                               float seconds, float step, float* drift) {
+    RollFollow* f = &roll->follow;
+    const float code = 0.000628319f;
+    float scale = 0.010f / seconds;
+    float x = q + axis->error;
+    float change = gimbal_wrap(x - f->reference) * scale;
+    float load = gimbal_wrap(f->error - axis->error) * scale;
+    gimbal_roll_blend(f, q, dq, change, load, scale, code);
+
+    /* 两条路径始终更新，正常跟随按较小同向增量预报，急停和换向时立即取消该项 */
+    float preview = 0.0f;
+    if(change * f->previous > 0.0f) {
+        preview = copysignf(fminf(step, fminf(fabsf(change), fabsf(f->previous))), change);
+    }
+    /* 两条陷波通路共享输入，宽陷波串联额外低通 */
+    float notch = 0.82619466f * (x + roll->x2) - 1.61699663f * (roll->x1 - f->notch1) -
+                  0.65238932f * f->notch2;
+    float advance = (notch - f->notch1) * scale;
+    f->notch2 = f->notch1;
+    f->notch1 = notch;
+    f->damping += seconds / (0.030f + seconds) * (2.0f * (load + dq * scale) - f->damping);
+    float y = 0.70006360f * (x + roll->x2) - 1.36922547f * (roll->x1 - roll->y1) -
+              (2.0f * 0.70006360f - 1.0f) * roll->y2;
+    roll->x2 = roll->x1;
+    roll->x1 = x;
+    roll->y2 = roll->y1;
+    roll->y1 = y;
+    float damping = 0.40f * load + 2.80f * dq * scale;
+    roll->damping += seconds / (0.030f + seconds) * (damping - roll->damping);
+    float old = f->filtered;
+    f->filtered += 0.30f * (y - old);
+    float trend = gimbal_clamp((f->filtered - old) * scale, -0.60f * step, 0.60f * step);
+    float direct = 1.0f - f->blend;
+    float broad = f->blend * f->wide;
+    float narrow = f->blend * (1.0f - f->wide);
+    float lead = 0.723f + 0.700f * gimbal_clamp(1.0f - fabsf(f->slope) / (0.294f * step), 0.0f, 1.0f);
+    *drift = lead * direct * preview + 0.40f * broad * trend +
+             0.93f * narrow * gimbal_clamp(advance, -0.60f * step, 0.60f * step);
+    float e = axis->error + broad * ((f->filtered - x) - roll->damping) +
+              narrow * ((notch - x) - f->damping);
+    float brake = 0.739f * load + 1.269f * dq * scale;
+    f->brake += 0.45f * (brake - f->brake);
+    e -= direct * (0.334f * brake + 0.666f * f->brake);
+    f->reference = x;
+    f->previous = change;
+    f->error = axis->error;
+    f->stage = f->blend < 0.25f ? (preview != 0.0f ? ROLL_FOLLOW_CONFIRMED : 0u) : 1u;
+    /* 对照版没有定位预设，动态指令和关节差值不积入静态零偏 */
+    f->freeze_offset = true;
+    return copysignf(fmaxf(0.0f, fabsf(e) - direct * 4.45f * code), e);
+}
+#endif
+
+#if defined(GIMBAL_ROLL_FOLLOW) && !defined(GIMBAL_ROLL_COMPARE)
 static bool gimbal_roll_rate_matches(const RollFollow* f, float load, float gyro, float code) {
     float mismatch = fminf(fabsf(load - gyro), fminf(fabsf(f->load1 - gyro), fabsf(f->load2 - gyro)));
     return mismatch <= fmaxf(2.0f * code, 0.5f * fabsf(gyro));
@@ -530,7 +636,23 @@ static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig*
     roll->rx_us = motor->rx_timestamp_us;
     roll->valid = true;
     if(!continuous) roll->input.offset = 0.0f;
-#ifdef GIMBAL_ROLL_NOTCH
+#ifdef GIMBAL_ROLL_COMPARE
+    if(!continuous || axis->target != roll->follow.target) {
+        float x = motor->position + axis->error;
+        roll->follow = (RollFollow){
+            .target = axis->target, .reference = x, .error = axis->error, .filtered = x,
+            .since_reversal = 1000u,
+            .blend = 1.0f, .notch1 = x, .notch2 = x
+        };
+        for(unsigned i = 0; i < 3; ++i) roll->follow.response[i] = roll->follow.response_old[i] = motor->position;
+        roll->x1 = roll->x2 = roll->y1 = roll->y2 = x;
+        roll->damping = roll->input.drift = 0.0f;
+        return;
+    }
+    float drift;
+    float error = gimbal_track_roll(roll, axis, motor->position, dq, dt * 1.0e-6f,
+                                    config->axis[GIMBAL_AXIS_ROLL].max_speed * 0.010f, &drift);
+#elif defined(GIMBAL_ROLL_NOTCH)
     /* 台架专用，100 Hz 下的 3.3 Hz 陷波只作用于推算的关节目标 */
     if(!continuous) {
         roll->x1 = roll->x2 = roll->y1 = roll->y2 = axis->command_base;

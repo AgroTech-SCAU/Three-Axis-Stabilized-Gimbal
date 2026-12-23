@@ -58,6 +58,7 @@ static RollSolution roll_solve(const RollInput* p) {
     };
     _Static_assert(sizeof(x) == sizeof(roll_cost[0]), "Regenerate the matching ROLL cost matrix");
 #ifdef GIMBAL_ROLL_COMPARE
+    _Static_assert(ROLL_COMPARE_REVISION == 4, "Regenerate the matching comparison controller");
     if(p->use_lqr) {
         /* LQR 仅在输出端施加本拍的限步、关节限位和最大修正 */
         _Static_assert(sizeof(roll_feedback) == sizeof(x), "Regenerate the matching LQR gains");

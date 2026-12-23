@@ -44,6 +44,19 @@ typedef struct {
 #error "Board preview requires the six-step manual bench"
 #endif
 #define ROLL_FOLLOW_CONFIRMED 4u
+#ifdef GIMBAL_ROLL_COMPARE
+typedef struct {
+    float target, reference, previous, error;
+    float response[3], response_old[3], response_step[3], curvature[3];
+    float rigid_change, flexible_change, impulse, deviation[3];
+    float slope, filtered, blend;
+    float notch1, notch2, damping, wide, brake;
+    uint8_t stage, evidence, reversals, hold;
+    int8_t direction;
+    uint16_t since_reversal;
+    bool moving, attenuate, freeze_offset;
+} RollFollow;
+#else
 typedef struct {
     float target, reference, previous, activity;
     float initial_dq, initial_speed, growth, last_change;
@@ -52,6 +65,7 @@ typedef struct {
     uint8_t tracking_ticks, quiet_ticks;
     bool freeze_offset;
 } RollFollow;
+#endif
 #endif
 
 typedef struct {
