@@ -105,6 +105,9 @@ typedef struct {
     uint32_t stall_timeout_us;
     uint32_t fusion_max_skew_us;
     uint32_t yaw_ff_hold_us; /**< 相邻对齐观测之间可保持上次底座速率的时间，单位 us，0 表示不保持 */
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+    float roll_blend_s; /**< 横滚外环角度向融合角回归的时间常数，单位 s */
+#endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
     float yaw_response_rad;  /**< 航向修正的平滑压缩尺度，单位 rad，在关节映射之前使用 */
     float yaw_rate_filter_s; /**< 载荷航向角速度低通时间常数，单位 s，仅作用于阻尼项 */
@@ -163,6 +166,11 @@ typedef struct {
     RollHistory roll;
 #endif
     GimbalKinematics kinematics;
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+    float roll_estimate;    /**< 仅用于横滚位置反馈的短时姿态，单位 rad */
+    float roll_last_rate;   /**< 上一 IMU 样本的横滚欧拉角速度，单位 rad/s */
+    uint32_t roll_sample_us; /**< 上一次参与积分的 IMU 时标，可回绕 */
+#endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
     uint32_t yaw_rate_us;   /**< 最后一次参与滤波的 IMU 样本时标 */
     float yaw_damping_rate; /**< 本次接管以来的载荷航向角速度低通值，单位 rad/s */

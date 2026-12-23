@@ -16,6 +16,9 @@ static float gimbal_identify_goal(RollIdentification* id, uint32_t now_us);
 static bool gimbal_config_valid(const GimbalControlConfig* config);
 static void gimbal_encoder_limits(const GimbalAxisConfig* config, float* lower, float* upper);
 static float gimbal_error_correction(const GimbalAxisConfig* config, float error, float rate);
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+static float gimbal_roll_error(GimbalControl* state, const GimbalControlConfig* config, const GimbalMeasurement* measurement);
+#endif
 static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalControlConfig* config, uint32_t elapsed_us);
 #ifdef GIMBAL_MPC_SOLVER
 static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig* config,
@@ -48,11 +51,17 @@ GimbalControlStatus gimbal_control_start(GimbalControl* state, const GimbalContr
     if(state == NULL) {
         return GIMBAL_CONTROL_INVALID_PARAM;
     }
-    GimbalControlStatus status = gimbal_control_check(config, measurement, motor, now_us);
+    GimbalKinematics model;
+    GimbalControlStatus status = gimbal_validate(config, measurement, motor, now_us, &model);
     if(status != GIMBAL_CONTROL_OK) {
         return status;
     }
     memset(state, 0, sizeof(*state));
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+    state->roll_estimate = measurement->roll;
+    state->roll_last_rate = model.angle_rate[GIMBAL_AXIS_ROLL];
+    state->roll_sample_us = measurement->timestamp_us;
+#endif
 #ifdef GIMBAL_ROLL_IDENTIFY
     state->identify.origin = motor[GIMBAL_AXIS_ROLL].position;
 #endif
@@ -115,6 +124,14 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         GimbalAxisState* axis = &state->axis[i];
         axis->error = gimbal_wrap(axis->target - angle[i]);
         axis->rate = state->kinematics.angle_rate[i];
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+        /* 保留原始误差供记录，短时估计只用于独立横滚外环 */
+        if(i == GIMBAL_AXIS_ROLL && !config->coupled_tilt) {
+            float error = gimbal_roll_error(state, config, measurement);
+            correction[i] = gimbal_error_correction(&config->axis[i], error, axis->rate);
+            continue;
+        }
+#endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
         if(i == GIMBAL_AXIS_YAW) {
             correction[i] = gimbal_yaw_correction(state, config, measurement->timestamp_us);
@@ -752,6 +769,9 @@ static bool gimbal_config_valid(const GimbalControlConfig* config) {
        config->min_cos_pitch > 1.0f || !isfinite(config->min_axis_response) || config->min_axis_response <= 0.0f ||
        !isfinite(config->min_jacobian_det) || config->min_jacobian_det <= 0.0f || config->imu_max_age_us == 0u ||
        config->stall_timeout_us == 0u || !isfinite(config->yaw_ff_gain) || config->yaw_ff_gain < 0.0f ||
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+       !isfinite(config->roll_blend_s) || config->roll_blend_s <= 0.0f ||
+#endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
        !isfinite(config->yaw_response_rad) || config->yaw_response_rad <= 0.0f ||
        !isfinite(config->yaw_rate_filter_s) || config->yaw_rate_filter_s < 0.0f ||
@@ -808,6 +828,27 @@ static float gimbal_yaw_correction(GimbalControl* state, const GimbalControlConf
     float correction = gimbal_error_correction(tuning, yaw->error, state->yaw_damping_rate);
     float ratio = correction / config->yaw_response_rad;
     return correction / sqrtf(1.0f + ratio * ratio);
+}
+#endif
+
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+static float gimbal_roll_error(GimbalControl* state, const GimbalControlConfig* config, const GimbalMeasurement* measurement) {
+    const GimbalAxisState* roll = &state->axis[GIMBAL_AXIS_ROLL];
+    uint32_t elapsed = measurement->timestamp_us - state->roll_sample_us;
+    if(elapsed != 0u) {
+        /* 只衰减融合角与陀螺积分的短时差异，匀速转动不额外延迟 */
+        float dt = elapsed * 1.0e-6f;
+        float predicted = state->roll_estimate + 0.5f * (state->roll_last_rate + roll->rate) * dt;
+        float weight = config->roll_blend_s / (config->roll_blend_s + dt);
+        /* 超过已有滤波时间窗的缺口不插值，直接从当前姿态重新起算 */
+        state->roll_estimate = measurement->roll;
+        if(elapsed <= config->axis[GIMBAL_AXIS_ROLL].max_step_us) {
+            state->roll_estimate += weight * gimbal_wrap(predicted - measurement->roll);
+        }
+        state->roll_last_rate = roll->rate;
+        state->roll_sample_us = measurement->timestamp_us;
+    }
+    return gimbal_wrap(roll->target - state->roll_estimate);
 }
 #endif
 

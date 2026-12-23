@@ -41,13 +41,23 @@
 #endif
 
 /* R26 仅在 10 ms、3.14 rad/s 的高擎台架配置上比较横滚角速度阻尼 */
-#ifdef GIMBAL_ROLL_DAMPING_BENCH
-#ifndef GIMBAL_HT_SPEED_314_BENCH
+#if defined(GIMBAL_ROLL_DAMPING_BENCH) && !defined(GIMBAL_HT_SPEED_314_BENCH)
 #error "GIMBAL_ROLL_DAMPING_BENCH requires GIMBAL_HT_SPEED_314_BENCH"
 #endif
+
+/* 保留 R26 和各求解器原来的对照条件，单独构建横滚反馈修正版 */
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+#if !defined(GIMBAL_ROLL_DAMPING_BENCH) || defined(GIMBAL_MPC_BENCH) || defined(GIMBAL_MPC_SOLVER)
+#error "GIMBAL_ROLL_BLEND_BENCH requires the R26 manual profile without MPC"
+#endif
+#define HT_ROLL_KD 0.020f
+#define HT_ROLL_GOAL_FILTER_S 0.015f
+#elif defined(GIMBAL_ROLL_DAMPING_BENCH)
 #define HT_ROLL_KD 0.012f
+#define HT_ROLL_GOAL_FILTER_S 0.020f
 #else
 #define HT_ROLL_KD 0.001f
+#define HT_ROLL_GOAL_FILTER_S 0.020f
 #endif
 
 #if defined(GIMBAL_HT_SPEED_314_BENCH) && !defined(GIMBAL_HT_RESPONSE_BENCH)
@@ -112,6 +122,9 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
             /* 旧记录中反馈速度积分与编码器位移不符，保留几何映射，停用速度扰动前馈 */
             .yaw_ff_hold_us = 20000u,
             .yaw_ff_gain = 0.0f,
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+            .roll_blend_s = 0.060f,
+#endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
             .yaw_rate_filter_s = 0.020f,
             .yaw_response_rad = YAW_RESPONSE_RAD,
@@ -162,7 +175,7 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .max_correction = 3.0f,
                     .max_speed = HT_CONTROL_SPEED,
                     .command_speed = HT_CONTROL_SPEED,
-                    .goal_filter_s = 0.020f,
+                    .goal_filter_s = HT_ROLL_GOAL_FILTER_S,
                     .period_us = 10000u,
                     .feedback_jitter_us = GIMBAL_HT_FEEDBACK_PERIOD_MS == 10u ? 1000u : 0u,
                     .max_step_us = 30000u,

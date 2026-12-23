@@ -22,10 +22,13 @@ def build():
     shaping.add_argument("--notch", action="store_true", help="复现原 3.3 Hz 宽陷波")
     shaping.add_argument("--damped", action="store_true", help="MPC 内采用窄一些的陷波和双速率阻尼")
     shaping.add_argument("--follow", type=int, choices=[6], help="独立 MpcFollow 台架，保留阻尼并外推六拍")
+    shaping.add_argument("--roll-blend", action="store_true", help="独立 RollBlend 手动版，不编入求解器和预设")
     parser.add_argument("--compare", action="store_true", help="单独构建可选 MPC 或 LQR 的 ROLL 跟随台架")
     parser.add_argument("--identify-roll", action="store_true", help="固定底座关节辨识，ROLL 保持接管角，仅允许一次 +1° 平滑预设")
     parser.add_argument("--builder", type=Path)
     args = parser.parse_args()
+    if args.roll_blend and any((args.solver, args.identify_roll, args.roll_deg, args.pitch_deg, args.yaw_deg)):
+        parser.error("RollBlend 只使用 R26 手动启动配置，不能混入求解器、关节辨识或预设")
     if args.compare and not args.follow:
         parser.error("--compare 需要 --solver --follow 6 和 roll_lq.py 生成的同版增益")
     if (args.budget_us or args.notch or args.damped or args.follow) and not args.solver:
@@ -42,16 +45,22 @@ def build():
     if (Path(cfg["rootDir"]).resolve() != ROOT or not required.issubset(cfg["defines"]) or
             any(x.startswith(("GIMBAL_MPC_", "GIMBAL_BENCH_", "GIMBAL_ROLL_BUDGET_US",
                               "GIMBAL_ROLL_NOTCH", "GIMBAL_ROLL_RATE_DAMPING", "GIMBAL_ROLL_IDENTIFY",
-                              "GIMBAL_ROLL_FOLLOW", "GIMBAL_ROLL_COMPARE", "GIMBAL_ROLL_HOST")) for x in cfg["defines"])):
+                              "GIMBAL_ROLL_FOLLOW", "GIMBAL_ROLL_COMPARE", "GIMBAL_ROLL_BLEND_BENCH",
+                              "GIMBAL_ROLL_HOST")) for x in cfg["defines"])):
         raise ValueError("需要本仓库的 R26 手动启动 EIDE 参数，先重新构建所选配置")
     out = Path("build") / ("RollCompare" if args.compare else "MpcFollow" if args.follow else "MpcBench")
+    if args.roll_blend:
+        out = Path("build") / ("RollBlend" + args.source)
     out.mkdir(exist_ok=True)
     cfg.update(target=out.name, outDir=str(out), dumpPath=str(out), buildMode="multhread")
     cfg["env"].update(ConfigName=out.name, OutDir=str(out.resolve()), OutDirBase=str(out),
                       ExecutableName=str(out.resolve() / cfg["name"]))
     cfg["options"].update(beforeBuildTasks=[], afterBuildTasks=[])
-    cfg["defines"].extend(["GIMBAL_MPC_BENCH", f"GIMBAL_BENCH_ROLL_DEG={args.roll_deg}",
-                           f"GIMBAL_BENCH_PITCH_DEG={args.pitch_deg}", f"GIMBAL_BENCH_YAW_DEG={args.yaw_deg}"])
+    if args.roll_blend:
+        cfg["defines"].append("GIMBAL_ROLL_BLEND_BENCH")
+    else:
+        cfg["defines"].extend(["GIMBAL_MPC_BENCH", f"GIMBAL_BENCH_ROLL_DEG={args.roll_deg}",
+                               f"GIMBAL_BENCH_PITCH_DEG={args.pitch_deg}", f"GIMBAL_BENCH_YAW_DEG={args.yaw_deg}"])
     if args.identify_roll:
         cfg["defines"].append("GIMBAL_ROLL_IDENTIFY")
     sources = {Path(s).as_posix() for s in cfg["sourceList"]}
