@@ -1,5 +1,7 @@
 # 三轴增稳开源方案复现与本机对照
 
+[后续的 LQG 复核和四组对照](roll-compare.md) 分开报告上游算法的数值一致性和本机模型的跟随表现
+
 **保留 R26 作为日常版本，六拍 MPC 的有条件重试只在主机验证**　它能改善部分起步失败，实录扰动中误差较大的片段仍落后于 R26，个别附加结构响应的工况还会增加回摆
 
 [上游仿真表](data/open-gimbal/original.csv) · [实录与随机对照汇总](data/open-gimbal/summary.csv) · [固定工况明细](data/open-gimbal/fixed.csv) · [第三版实机记录](mpc.md#第三版动态实测)

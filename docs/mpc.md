@@ -2,6 +2,8 @@
 
 **固定底座 +1° 定位已验证，六拍第三版实机快速跟随仍有明显滞后，日常使用保留 R26**
 
+[第四版离线对照](roll-compare.md) 在同一个三轴模型上比较 MPC、LQR、LQG 和 R26，单独构建的 RollCompare 未上板，下文的台架记录均早于该版
+
 [三轴开源方案复现与本机对照](open-gimbal.md) 包含 GimbalSim、Simulink、OpenBGC 和 YunTai 的测试范围，以及有条件重试在实录扰动和随机模型上的结果
 
 常规 EIDE Debug 和 Release 仍为 R26 手动启动，PA15 接管时锁定当前姿态，独立构建 `MpcBench` 提供 ROLL 的 R26、旁路和 MPC 三种选择，YAW 与 PITCH 沿用原设置
