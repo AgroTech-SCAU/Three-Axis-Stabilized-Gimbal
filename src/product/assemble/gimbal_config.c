@@ -45,6 +45,14 @@
 #error "GIMBAL_ROLL_DAMPING_BENCH requires GIMBAL_HT_SPEED_314_BENCH"
 #endif
 
+/* 手动版只减小横滚姿态误差修正量，历史基线与独立对照保持原增益 */
+#if defined(GIMBAL_ROLL_DAMPING_BENCH) && !defined(GIMBAL_ROLL_BASELINE) && \
+    !defined(GIMBAL_ROLL_BLEND_BENCH) && !defined(GIMBAL_MPC_BENCH) && !defined(GIMBAL_MPC_SOLVER)
+#define HT_ROLL_KP 0.85f
+#else
+#define HT_ROLL_KP 1.0f
+#endif
+
 /* 保留 R26 和各求解器原来的对照条件，单独构建横滚反馈修正版 */
 #ifdef GIMBAL_ROLL_BLEND_BENCH
 #if !defined(GIMBAL_ROLL_DAMPING_BENCH) || defined(GIMBAL_MPC_BENCH) || defined(GIMBAL_MPC_SOLVER)
@@ -168,7 +176,7 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .min_angle = -TILT_LIMIT_RAD,
                     .max_angle = TILT_LIMIT_RAD,
                     .protocol_limit = 20.58f,
-                    .kp = 1.0f,
+                    .kp = HT_ROLL_KP,
                     .kd = HT_ROLL_KD,
                     .deadband = 0.0034906585f,
                     .error_power = HT_ROLL_ERROR_POWER,

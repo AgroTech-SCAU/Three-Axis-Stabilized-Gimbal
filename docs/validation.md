@@ -63,8 +63,8 @@ $common = @(
     'src/product/domain/gimbal_control.c', 'src/product/assemble/gimbal_config.c'
 )
 gcc @common tools/simulate_roll.c -lm -o build/roll-r25.exe
-gcc @common -DGIMBAL_ROLL_DAMPING_BENCH tools/simulate_roll.c -lm -o build/roll-r26.exe
-gcc @common -DGIMBAL_ROLL_DAMPING_BENCH tools/simulate_yaw.c -lm -o build/yaw-r26.exe
+gcc @common -DGIMBAL_ROLL_DAMPING_BENCH -DGIMBAL_ROLL_BASELINE tools/simulate_roll.c -lm -o build/roll-r26.exe
+gcc @common -DGIMBAL_ROLL_DAMPING_BENCH -DGIMBAL_ROLL_BASELINE tools/simulate_yaw.c -lm -o build/yaw-r26.exe
 ./build/roll-r25.exe
 ./build/roll-r26.exe
 ./build/yaw-r26.exe
@@ -72,6 +72,8 @@ gcc @common -DGIMBAL_ROLL_DAMPING_BENCH tools/simulate_yaw.c -lm -o build/yaw-r2
 ```
 
 ROLL 加 `timeline` 输出逐拍时序，YAW 默认输出响应工况，`load` 输出恒载与卸载工况
+
+`GIMBAL_ROLL_BASELINE` 保留历史 R26 的横滚外环增益 `1.0`，省略该宏使用当前手动版的 `0.85`，运行 `python tools/roll_response.py` 可在同一辨识模型上比较 `r26` 和 `current`
 
 ## 构建核对与验证边界
 

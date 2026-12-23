@@ -146,13 +146,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT/"build"/"roll-response")
     folder = parser.parse_args().out
-    dll = controller(folder/"r26")
+    r26 = controller(folder/"r26", "GIMBAL_ROLL_BASELINE")
+    current = controller(folder/"current")
     plant = identify()
     results = {"poles_hz_decay_per_s": plant[2].tolist()}
-    for name, model, options in (("r26", plant, {}), ("gyro_only", plant, {"fusion": 0.}),
-                                 ("rigid", plant, {"rigid": True}),
-                                 ("slow_mode_minus5", shift_mode(plant, .95), {}),
-                                 ("slow_mode_plus5", shift_mode(plant, 1.05), {})):
+    cases = (("r26", r26, plant, {}), ("current", current, plant, {}),
+             ("gyro_only", r26, plant, {"fusion": 0.}), ("rigid", r26, plant, {"rigid": True}),
+             ("slow_mode_minus5", r26, shift_mode(plant, .95), {}),
+             ("slow_mode_plus5", r26, shift_mode(plant, 1.05), {}))
+    for name, dll, model, options in cases:
         series = closed_loop(dll, model, **options)
         results[name] = step_scores(series)
         np.savetxt(folder/(name+".csv"), np.column_stack(list(series.values())), delimiter=",",

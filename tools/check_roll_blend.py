@@ -180,7 +180,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT/"build"/"roll-blend-check")
     folder = parser.parse_args().out
-    dlls = controller(folder/"r26"), controller(folder/"blend", "GIMBAL_ROLL_BLEND_BENCH")
+    dlls = controller(folder/"r26", "GIMBAL_ROLL_BASELINE"), controller(folder/"blend", "GIMBAL_ROLL_BLEND_BENCH")
     check_samples(dlls)
     plant = identify()
     results = dict(step_trace=recorded(dlls, STEP, folder), final_trace=recorded(dlls, FINAL, folder),
