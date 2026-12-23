@@ -181,11 +181,30 @@ def sweep(lib, model):
                    failures=scores["failures"])
 
 
+def recorded_tail(lib, model, path):
+    """用第三版保留段的刚性单轴近似作额外模拟，不从峰值汇总补造缺失轨迹"""
+    from replay_follow import read_window
+    rows = read_window(path)
+    ref = np.array([r["q_urad"] + r["error_urad"] for r in rows]) * 1e-6
+    profile = ref[0] - ref
+    for name in ("R26", "MPC", "LQR"):
+        for delay in (0, 1):
+            score, history = closed_loop(lib, model, (0., len(rows), 0), delay, MODES[name], profile=profile)
+            if score["failures"]:
+                raise ValueError(f"{name} 保留段求解失败")
+            window = np.asarray(history)[:len(rows)]
+            yield dict(mode=name, delay_ms=delay*10, samples=len(rows),
+                       range_deg=np.rad2deg(np.ptp(profile)),
+                       first100_rms_deg=np.sqrt(np.mean(window[:100, 1]**2)),
+                       rms_deg=score["motion_rmse_deg"], peak_deg=max(abs(window[:, 1])))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--thesis", type=Path)
+    p.add_argument("--trace", type=Path, help="可选的第三版双轴保留段")
     p.add_argument("--samples", type=int, default=300)
     p.add_argument("--seed", type=int, default=4865)
     p.add_argument("--stress", action="store_true")
@@ -209,6 +228,8 @@ def main():
     write_rows(args.out/"checks.csv", list(check_steps(lib, model)))
     if args.sweep:
         write_rows(args.out/"sweep.csv", list(sweep(lib, model)))
+    if args.trace:
+        write_rows(args.out/"tail.csv", list(recorded_tail(lib, model, args.trace)))
     for r in rows:
         if r["mode"] in ("MPC", "LQR"):
             print(r["group"], r["mode"], r["paired"], r["new_exit"], r["fallback"],
