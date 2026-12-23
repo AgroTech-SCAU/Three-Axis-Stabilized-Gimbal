@@ -2,6 +2,8 @@
 
 [返回首页](../README.md) · [串口与采集](diagnostics.md) · [轴参数](../src/product/assemble/gimbal_config.c) · [外环实现](../src/product/domain/gimbal_control.c)
 
+[新机构三轴实测](r26-final.md)记录了 ROLL 持续振荡和待核实的 YAW 峰值，以下第一阶段结论仅对应当时的机械配置和试验工况
+
 第一阶段采用 R26 手动启动版，现场反馈 ROLL 跟随快、就位无明显超调，YAW 和 PITCH 保留 R25 的控制参数，未独立测量停后超调角或实际卸力
 
 ## 执行链路
