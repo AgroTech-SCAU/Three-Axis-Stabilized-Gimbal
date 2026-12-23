@@ -21,6 +21,7 @@ static void gimbal_update_yaw_feedforward(GimbalControl* state, const GimbalCont
 static void gimbal_prepare_roll(GimbalControl* state, const GimbalControlConfig* config,
                                 const GimbalMotorFeedback* motor, float lower, float upper, float step);
 #ifdef GIMBAL_ROLL_FOLLOW
+static bool gimbal_roll_rate_matches(const RollFollow* f, float load, float gyro, float code);
 static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis, float x, float dq, float seconds, float max_drift);
 #endif
 #endif
@@ -428,6 +429,11 @@ static GimbalControlStatus gimbal_validate(const GimbalControlConfig* config, co
 }
 
 #ifdef GIMBAL_ROLL_FOLLOW
+static bool gimbal_roll_rate_matches(const RollFollow* f, float load, float gyro, float code) {
+    float mismatch = fminf(fabsf(load - gyro), fminf(fabsf(f->load1 - gyro), fabsf(f->load2 - gyro)));
+    return mismatch <= fmaxf(2.0f * code, 0.5f * fabsf(gyro));
+}
+
 /* 刚性近似下 q + 误差等于目标减底座角，目标变化时不外推，所有增量归一到 10 ms */
 static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis, float x, float dq, float seconds, float max_drift) {
     RollFollow* f = &roll->follow;
@@ -440,19 +446,23 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
     float load = joint - drift;
     float growth = speed - fabsf(f->previous);
     float change = drift - f->previous;
-    bool steady = speed > 4.5f * code && fabsf(change) < fmaxf(2.0f * code, 0.30f * speed);
+    bool steady = speed > 7.5f * code && fabsf(change) < fmaxf(2.0f * code, 0.30f * speed);
     if(axis->target != f->target) {
         *f = (RollFollow){ .target = axis->target, .reference = x };
         return 0.0f;
     }
-    /* 持续跟随后允许平滑换向，过零不外推，连续四拍不足一码则结束 */
+    /* 持续跟随后允许平滑换向，过零不外推，连续 15 拍不超过一码则结束 */
     f->quiet_ticks = speed <= code && f->stage == ROLL_FOLLOW_CONFIRMED ? f->quiet_ticks + 1u : 0u;
-    bool smooth = f->tracking_ticks >= 3 && f->quiet_ticks < 4 &&
-                  fabsf(change) < 11.0f * code && fabsf(change - f->last_change) < 11.0f * code;
+    bool smooth = f->tracking_ticks >= 3 && f->quiet_ticks < 15 &&
+                  fabsf(change) < 18.0f * code && fabsf(change - f->last_change) < 12.0f * code;
     /* 角速率可能滞后，按当前与前两拍的载荷增量核对，不引入未来样本 */
-    float mismatch = fminf(fabsf(load - gyro), fminf(fabsf(f->load1 - gyro), fabsf(f->load2 - gyro)));
-    bool consistent = mismatch <= fmaxf(2.0f * code, 0.5f * fabsf(gyro));
-    if(!consistent || speed > max_drift + code) {
+    bool consistent = gimbal_roll_rate_matches(f, load, gyro, code);
+    /* 急换向时陀螺是瞬时量，编码器差分覆盖一整拍，仅持续跟随时再核对区间均值 */
+    if(!consistent && smooth) {
+        consistent = gimbal_roll_rate_matches(f, load, 0.5f * (gyro + f->last_gyro), code);
+    }
+    f->last_gyro = gyro;
+    if(!consistent || (!smooth && speed > max_drift + code)) {
         f->stage = 0;
     }
     else if(!f->stage) {
@@ -473,7 +483,7 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
         if(f->stage < ROLL_FOLLOW_CONFIRMED) {
             float response = (joint - f->initial_dq) * copysignf(1.0f, drift);
             float load_response = response - (speed - f->initial_speed);
-            bool tracking = response > 2.5f * code && load_response > 1.8f * code;
+            bool tracking = response > 2.5f * code && load_response > 2.4f * code;
             /* 两拍后核对关节与载荷，允许一拍额外的指令延迟 */
             if(!steady && fabsf(change) > 4.0f * code) f->stage = 0;
             else if(f->stage >= 2 && tracking) f->stage = ROLL_FOLLOW_CONFIRMED;
@@ -497,6 +507,8 @@ static float gimbal_roll_preview(RollHistory* roll, const GimbalAxisState* axis,
     if(smooth && f->stage == ROLL_FOLLOW_CONFIRMED && drift * f->previous > 0.0f) {
         predicted = copysignf(fminf(speed, fabsf(0.5f * (drift + f->previous))), drift);
     }
+    /* 已跟随后给刹车留出余量，限制预报斜率，不改变关节限速 */
+    if(f->stage == ROLL_FOLLOW_CONFIRMED) max_drift *= 0.60f;
     f->previous = drift;
     f->reference = x;
     return f->stage && speed > code ? gimbal_clamp(predicted, -max_drift, max_drift) : 0.0f;

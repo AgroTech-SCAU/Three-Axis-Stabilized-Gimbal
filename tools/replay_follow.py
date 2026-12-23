@@ -75,7 +75,7 @@ def motion(rows, path):
     for i in range(1, len(speed)):
         alpha = dt[i-1] / (.090 + dt[i-1])
         activity[i] = activity[i-1] + alpha * (inputs[i-1] - activity[i-1])
-    moving = (speed > np.degrees(4.5 * .000628319)) & (np.arange(len(speed)) >= 10)
+    moving = (speed > np.degrees(7.5 * .000628319)) & (np.arange(len(speed)) >= 10)
     print(f"跳过开头 10 个间隔，参考变化超过起步阈值 {moving.sum()} 拍，"
           f"其中活动量满足起步条件 {(moving & (activity < .5 * speed)).sum()} 拍")
     fig, (ax, bx) = layout("ROLL 跟随滞后   /   实机记录",

@@ -1233,7 +1233,7 @@ static void gimbal_handle_console_line(void) {
 #ifdef GIMBAL_MPC_BENCH
     if(!strcmp(console_line, "bench")) {
 #ifdef GIMBAL_ROLL_FOLLOW
-        log_info("FOLLOW steps=%u next=%u budget_us=%lu revision=2", (unsigned)GIMBAL_ROLL_FOLLOW,
+        log_info("FOLLOW steps=%u next=%u budget_us=%lu revision=3", (unsigned)GIMBAL_ROLL_FOLLOW,
                  (unsigned)bench_next_mode, (unsigned long)gimbal_config.control.roll_budget_us);
 #endif
 #ifdef GIMBAL_ROLL_IDENTIFY
