@@ -94,7 +94,7 @@ def closed_loop(dll, plant, move, delay, mode, reference=None, resonance=None, s
     # 台架只允许静止 300 ms 后触发，提前建立反馈历史，阶跃首拍也由所选控制器计算
     for i in range(1, 31):
         if (not dll.roll_host_step(i*10000, 0., 0., 0., 0., 0, out) or out[0] != 0.
-                or out[1] != int(mode == 2 and i > 1)):
+                  or out[1] != int(mode in (2, 3) and i > 1)):
             raise ValueError("静止预备段异常")
     rows = []
     peak_diff = 0.

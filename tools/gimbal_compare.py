@@ -128,7 +128,7 @@ def suite(fn, model, folder):
                                        header=",".join(header), comments="")
 
 
-def randomized(fn, model, count, seed):
+def disturbances(model, count, seed):
     """固定随机种子重放六秒组合运动，四分之一的轨迹在仍有速度时定住"""
     rng = np.random.default_rng(seed)
     t = np.clip((np.arange(9501)-500)*.001, 0, 6)
@@ -148,10 +148,16 @@ def randomized(fn, model, count, seed):
         servo = ratio*np.array([model, PITCH]) + (1-ratio)*np.array(MOTION)
         for kind, radius in (("rigid", 0.), ("flex", rng.uniform(.94, .978))):
             plant[3] = radius
-            for mode in (0, 2):
-                score, _ = evaluate(fn, mode, base, 500, 6500, servo, plant, delay, gyro)
-                yield dict(motion="random_" + kind, sample=i, seed=seed, abrupt=int(i % 4 == 0),
-                           hz=hz, radius=radius, delay=delay, gyro_ms=gyro, mode="A" if mode == 0 else "B", **score)
+            case = dict(motion="random_" + kind, sample=i, seed=seed, abrupt=int(i % 4 == 0),
+                        hz=hz, radius=radius, delay=delay, gyro_ms=gyro)
+            yield case, (base, 500, 6500, servo, plant.copy(), delay, gyro)
+
+
+def randomized(fn, model, count, seed):
+    for case, inputs in disturbances(model, count, seed):
+        for mode in (0, 2):
+            score, _ = evaluate(fn, mode, *inputs)
+            yield dict(**case, mode="A" if mode == 0 else "B", **score)
 
 
 def main():

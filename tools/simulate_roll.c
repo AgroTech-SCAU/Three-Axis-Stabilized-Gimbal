@@ -58,7 +58,12 @@ int roll_host_start(int mode) {
         host_feedback[i] = (GimbalMotorFeedback){ .ready = true, .velocity_valid = true };
     }
     if(gimbal_control_start(&host_state, &host_config, &host_imu, host_feedback, 0) != GIMBAL_CONTROL_OK) return 0;
+#ifdef GIMBAL_ROLL_COMPARE
+    host_state.roll.use_lqr = mode == 3;
+    host_state.roll.mode = mode == 3 ? ROLL_ACTIVE : (RollMode)mode;
+#else
     host_state.roll.mode = (RollMode)mode;
+#endif
     return 1;
 }
 
