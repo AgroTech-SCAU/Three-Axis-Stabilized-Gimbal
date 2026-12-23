@@ -72,7 +72,7 @@ def trial(fn, folder, item):
                 if np.max(np.abs(trace[:, 1])) > .01:
                     raise ValueError("无横滚输入时出现非预期动作")
             scores["total_rms"] = float(np.linalg.norm([scores[axis+"_rms"] for axis in ("yaw","roll","pitch")]))
-            if not plant[3] and tag["motion"] in COMBINED:
+            if not plant[3] and tag["motion"] in (*COMBINED, "random_rigid"):
                 scores["lag_ms"] = lag_ms(base, trace, start, stop)
             if tag["group"] in ("nominal", "flex") and tag["motion"] in COMBINED:
                 np.savetxt(folder / f"{tag['group']}_{tag['motion']}_{name}.csv",
@@ -95,9 +95,9 @@ def summary(blocks):
                        exits=sum(bool(b[i]["status"]) for b in subset),
                        new_exit=sum(bool(b[i]["status"]) and not b[0]["status"] for b in subset),
                        fallback=sum(b[i].get("fallback", 0) for b in subset))
-            for key in ("roll_rms", "total_rms", "roll_peak", "roll_reverse", "roll_tail",
+            for key in ("roll_rms", "total_rms", "roll_peak", "roll_post", "roll_reverse", "roll_tail",
                         "roll_residual", "yaw_rms", "pitch_rms", "lag_ms"):
-                if good[0][i].get(key) is None:
+                if any(b[i].get(key) is None or b[0].get(key) is None for b in good):
                     continue
                 values = np.array([b[i][key] for b in good])
                 delta = values-np.array([b[0][key] for b in good])
@@ -201,6 +201,8 @@ def main():
         for entry in pool.map(lambda case: trial(fn, args.out, case), cases(args, model)):
             blocks.append(entry)
     write_rows(args.out/"runs.csv", [r for block in blocks for r in block])
+    write_rows(args.out/"fixed.csv", [r for block in blocks for r in block
+                                      if r["group"] in ("nominal", "flex") and r["motion"] in COMBINED])
     rows = list(summary(blocks))
     write_rows(args.out/"summary.csv", rows)
     lib = single_axis(args.out)
