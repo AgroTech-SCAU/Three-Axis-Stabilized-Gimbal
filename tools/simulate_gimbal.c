@@ -24,6 +24,11 @@ typedef struct {
 
 static const double quantum = 6.283185307179586 / 10000.0;
 
+/* 旧三轴试验的 MIT 阻尼编码为 16，新版 ROLL 对照在两侧统一传入 40 */
+#ifndef GIMBAL_HOST_YAW_KD_CODE
+#define GIMBAL_HOST_YAW_KD_CODE 16
+#endif
+
 // ! ========================= 私 有 函 数 声 明 ========================= ! //
 
 static void rotate(Rotation* pose, int axis, double angle);
@@ -205,7 +210,7 @@ static void tilt_step(Tilt* m, const double model[4], double request, int delaye
 static void yaw_step(Yaw* m, double request, double q, double rate, int ms, int delay, const double plant[4]) {
     m->line[ms % 5] = request;
     double u = m->line[(ms + 5 - delay) % 5];
-    double desired = (16.0 * 500.0 / 4095) * (u - q) - (16.0 * 5.0 / 4095) * (m->speed - rate);
+    double desired = (16.0 * 500.0 / 4095) * (u - q) - (GIMBAL_HOST_YAW_KD_CODE * 5.0 / 4095) * (m->speed - rate);
     m->torque += (desired - m->torque) / (1 + plant[2]);
     m->speed += (m->torque - 0.005 * (m->speed - rate)) * 0.001 / plant[0];
     double step = plant[1] * 0.001 / plant[0];
