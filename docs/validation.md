@@ -73,11 +73,11 @@ gcc @common -DGIMBAL_ROLL_DAMPING_BENCH -DGIMBAL_ROLL_BASELINE tools/simulate_ya
 
 ROLL 加 `timeline` 输出逐拍时序，YAW 默认输出响应工况，`load` 输出恒载与卸载工况
 
-`GIMBAL_ROLL_BASELINE` 同时还原历史 R26 横滚外环的 `Kp = 1.0` 和 `Kd = 0.012`，省略该宏使用当前手动版参数，运行 `python tools/roll_response.py` 可在同一辨识模型上比较 `r26` 和 `current`
+`GIMBAL_ROLL_BASELINE` 同时还原历史 R26 横滚外环的 `Kp = 1.0` 和 `Kd = 0.012`，运行 `python tools/roll_response.py` 可在同一辨识模型上比较 `r26` 和低增益版 `current`，默认抑振版的对照使用 `python tools/check_roll_tracking.py`
 
 ## 构建核对与验证边界
 
-- EIDE 两个目标均启用上例中的 7 个 R26 宏，Debug 另有 `DEBUG`，两者均通过 76 个 C 文件和 1 个汇编文件的全量构建与增量构建，生成的 HEX 相同
+- 第一阶段的 EIDE 两个目标均启用上例中的 7 个 R26 宏，Debug 另有 `DEBUG`，当时两者均通过 76 个 C 文件和 1 个汇编文件的全量构建与增量构建，生成的 HEX 相同，当前默认配置见 [RollTracking](roll-tracking.md)
 - 台架固件和 EIDE 产物的链接顺序不同，用 EIDE 的目标文件按台架顺序重新链接后，137912 字节可加载内容与上板版本逐字节一致，调整 EIDE 配置后未再次烧录
 - 实际卸力、失联及故障注入恢复、同输入下的动态误差与声响、CPU 净占用和中断入口延迟仍需独立验证
 

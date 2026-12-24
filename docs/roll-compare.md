@@ -1,6 +1,6 @@
 # 三轴组合扰动下的 ROLL 跟随与回摆
 
-**实机对照后保留 R26**　MPC 和 LQR 都改善了刚性模型的跟随时移，但两轮现场反馈均为跟随效果差，均未达到替换基线的要求，常规工程仍用 R26
+**本轮对照保留 R26 作为基线**　MPC 和 LQR 都改善了刚性模型的跟随时移，但实机跟随均未达到预期，后续默认构建见 [RollTracking](roll-tracking.md)
 
 ## 第四版实机对照
 
@@ -121,7 +121,7 @@ $out = "build/roll-study/recheck"
 
 [独立计算检查](data/roll-compare/checks.csv)对 MPC 和 LQR 分别复算 895 拍，首拍增量与双精度对照相差最多 0.0161 和 0.000021 个位置码，同时检查换目标、反馈中断、取消和旁路输出
 
-如需复核独立台架的交叉编译，先准备 EIDE 的 R26 手动启动 Release 参数，以下命令只构建
+如需复核独立台架的交叉编译，先在 EIDE 构建 Release，以下命令单独生成对照台架，不执行烧录
 
 ```powershell
 & $py tools/build_mpc.py --solver --follow 6 --compare --budget-us 250

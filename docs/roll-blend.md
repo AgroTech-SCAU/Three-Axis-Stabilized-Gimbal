@@ -111,11 +111,11 @@ python tools/check_roll_blend.py
 python tools/plot_roll_blend.py build/roll-blend-check docs/data/roll-blend.png
 ```
 
-有本机 EIDE 的 R26 构建参数时可单独编译候选版，以下命令只构建，不连接设备
+用 EIDE 生成手动启动版构建参数后可单独编译 RollBlend，以下命令只构建，不连接设备
 
 ```powershell
 python tools/build_mpc.py --source Debug --roll-blend
 python tools/build_mpc.py --source Release --roll-blend
 ```
 
-输出目录为 `build/RollBlendDebug` 和 `build/RollBlendRelease`，启动标识含 `roll=RollBlend`，两种构建均不编入 MPC、LQR 或运动预设，原 EIDE Debug 与 Release 仍保留 R26
+输出目录为 `build/RollBlendDebug` 和 `build/RollBlendRelease`，启动标识含 `roll=RollBlend`，两种构建均不编入 MPC、LQR 或运动预设，EIDE 的默认目标仍为 [RollTracking](roll-tracking.md)
