@@ -2,9 +2,24 @@
 
 基于 STM32H723VGT6 和 BMI088 的三轴增稳固件，通过一条经典 CAN 总线控制达妙 YAW 和高擎 ROLL、PITCH 电机，用 PA15 在手动瞄准与姿态增稳之间切换
 
-**当前版本 R26** · [编译与烧录](#编译与烧录) · [模式切换](#模式切换) · [串口与采集](docs/diagnostics.md) · [实测与验证](docs/validation.md)
+**当前版本 R26 手动版调参分支** · [编译与烧录](#编译与烧录) · [模式切换](#模式切换) · [串口与采集](docs/diagnostics.md) · [实测与验证](docs/validation.md)
 
 EIDE 的 Debug 和 Release 均为手动启动，上电标定完成后等待按键，接管时锁定当前姿态，切换模式不会重设机械零位
+
+EIDE 默认使用 `ac491eb` 的控制参数，ROLL 外环 `Kp = 0.70`、`Kd = 0.015`，目标滤波时间常数 20 ms，YAW 使用 MIT 参数 `Kp = 2.0`、`Kd = 0.05`
+
+> [!WARNING]
+> [新机构 R26 三轴实测](docs/r26-final.md)中 ROLL 出现约 3.41 Hz 的持续振荡，人工干预后振幅才减小，当前基线未通过自主稳定性验证，暂停带动力演示，使用已存曲线复核
+
+[ROLL 跟随延迟与抑振对照](docs/roll-tracking.md)　RollTracking 单独构建，标称模型下 1 Hz 跟随延迟从 53.1 ms 降至 38.2 ms，部分三轴组合工况的停后反向峰值仍增加，尚未上板验证
+
+[ROLL 振荡复现与离线修正](docs/roll-blend.md)　早期 RollBlend 对照与原始实测分析
+
+[ROLL 单轴 MPC 台架记录与离线复现](docs/mpc.md)　固定底座 +1° 单次定位用时 344 ms 进入 ±0.2° 误差带，超调 0.025°，数据来自板载 IMU 相对测量，[第三版动态实测](docs/mpc.md#第三版动态实测)中运动预报未进入持续跟随，常规构建仍使用 R26
+
+[三轴开源方案复现与本机对照](docs/open-gimbal.md)　开源控制器、关节逆解和预报重试的对照在主机运行，不改变上电行为
+
+[ROLL 跟随与回摆对照](docs/roll-compare.md)　离线比较 R26、MPC、LQR 和 LQG，第四版 MPC 与 LQR 已完成实机对照，两者现场跟随均未达到预期，保留 R26
 
 > [!WARNING]
 > 手动模式仍在收发 CAN 帧，高擎反馈没有独立的失能确认位，绿灯不能证明三轴已经卸力

@@ -2,6 +2,8 @@
 
 [返回首页](../README.md) · [串口与采集](diagnostics.md) · [轴参数](../src/product/assemble/gimbal_config.c) · [外环实现](../src/product/domain/gimbal_control.c)
 
+[新机构三轴实测](r26-final.md)记录了 ROLL 持续振荡和待核实的 YAW 峰值，以下第一阶段结论仅对应当时的机械配置和试验工况
+
 第一阶段采用 R26 手动启动版，现场反馈 ROLL 跟随快、就位无明显超调，YAW 和 PITCH 保留 R25 的控制参数，未独立测量停后超调角或实际卸力
 
 ## 执行链路
@@ -61,8 +63,8 @@ $common = @(
     'src/product/domain/gimbal_control.c', 'src/product/assemble/gimbal_config.c'
 )
 gcc @common tools/simulate_roll.c -lm -o build/roll-r25.exe
-gcc @common -DGIMBAL_ROLL_DAMPING_BENCH tools/simulate_roll.c -lm -o build/roll-r26.exe
-gcc @common -DGIMBAL_ROLL_DAMPING_BENCH tools/simulate_yaw.c -lm -o build/yaw-r26.exe
+gcc @common -DGIMBAL_ROLL_DAMPING_BENCH -DGIMBAL_ROLL_BASELINE tools/simulate_roll.c -lm -o build/roll-r26.exe
+gcc @common -DGIMBAL_ROLL_DAMPING_BENCH -DGIMBAL_ROLL_BASELINE tools/simulate_yaw.c -lm -o build/yaw-r26.exe
 ./build/roll-r25.exe
 ./build/roll-r26.exe
 ./build/yaw-r26.exe
@@ -70,6 +72,8 @@ gcc @common -DGIMBAL_ROLL_DAMPING_BENCH tools/simulate_yaw.c -lm -o build/yaw-r2
 ```
 
 ROLL 加 `timeline` 输出逐拍时序，YAW 默认输出响应工况，`load` 输出恒载与卸载工况
+
+`GIMBAL_ROLL_BASELINE` 同时还原历史 R26 横滚外环的 `Kp = 1.0` 和 `Kd = 0.012`，省略该宏使用当前手动版参数，运行 `python tools/roll_response.py` 可在同一辨识模型上比较 `r26` 和 `current`
 
 ## 构建核对与验证边界
 

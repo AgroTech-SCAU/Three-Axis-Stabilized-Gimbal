@@ -9,6 +9,9 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#ifdef GIMBAL_MPC_SOLVER
+#include "roll_mpc.h"
+#endif
 
 // ! ========================= 接 口 变 量 / Typedef 声 明 ========================= ! //
 
@@ -87,8 +90,38 @@ typedef struct {
     uint32_t command_timeout_ms;
 } GimbalAxisConfig;
 
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+typedef struct {
+    float lead_s, innovation_gain, error_gain; /**< 超前时间常数 s，角度预测残差和未执行误差增益 */
+    float brake_limit, drive_limit;           /**< 分别相对原修正量和死区外误差的比例 */
+    float motion_s, detector_s;               /**< 底座分离和振动检测各自的低通时间常数 s */
+    float energy_s, blend_s;                  /**< 能量估计和权重平滑时间常数 s */
+    float frequency_hz, inverse_q;            /**< 带通中心频率和品质因数倒数 */
+    float energy_ratio, blend_gain, hold_kp;
+    float base_start, base_span;              /**< 底座快变分量的过渡起点和宽度 rad */
+    float attack_s, release_s;                /**< 大幅运动权重上升和下降时间常数 s */
+    float base_kp, base_kd, previous_weight;  /**< 大幅运动反馈增益与双拍滤波的前拍权重 */
+} GimbalRollTrackingConfig;
+
+typedef struct {
+    float lead_mean, load_mean, joint_mean; /**< 同一提交时刻的低通状态 rad */
+    float detector_mean;                    /**< 带通输入的局部均值 rad */
+    float band_state, low_state;            /**< 状态变量滤波器的两个积分状态 */
+    float band_energy, motion_energy;       /**< 指数加权均方角 rad² */
+    float weight, base_weight;
+    float previous_goal;                    /**< 上一拍滤波前关节目标 rad */
+} GimbalRollTracking;
+#endif
+
 typedef struct {
     GimbalAxisConfig axis[GIMBAL_AXIS_COUNT];
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+    GimbalRollTrackingConfig tracking;
+#endif
+#ifdef GIMBAL_MPC_SOLVER
+    uint32_t roll_budget_us; /**< 0 仅供离线仿真和旁路测时 */
+    float roll_offset_gain, roll_offset_limit; /**< 慢变偏差估计增益与幅值上限 rad */
+#endif
     bool coordinates_confirmed;
     bool coupled_tilt;
     float min_cos_pitch;
@@ -98,6 +131,10 @@ typedef struct {
     uint32_t stall_timeout_us;
     uint32_t fusion_max_skew_us;
     uint32_t yaw_ff_hold_us; /**< 相邻对齐观测之间可保持上次底座速率的时间，单位 us，0 表示不保持 */
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+    float roll_blend_s; /**< 横滚外环角度向融合角回归的时间常数，单位 s */
+    float roll_gyro_weight; /**< 横滚位置反馈中短时预测所占比例，范围 0 至 1 */
+#endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
     float yaw_response_rad;  /**< 航向修正的平滑压缩尺度，单位 rad，在关节映射之前使用 */
     float yaw_rate_filter_s; /**< 载荷航向角速度低通时间常数，单位 s，仅作用于阻尼项 */
@@ -134,9 +171,36 @@ typedef struct {
     uint32_t feedback_sequence; /**< 上次采纳的本轴状态反馈，提交被拒绝时由 service 恢复 */
 } GimbalAxisState;
 
+#ifdef GIMBAL_ROLL_IDENTIFY
+#if !defined(GIMBAL_MPC_BENCH) || GIMBAL_ROLL_BUDGET_US || GIMBAL_BENCH_ROLL_DEG || GIMBAL_BENCH_PITCH_DEG || GIMBAL_BENCH_YAW_DEG
+#error "Joint identification is exclusive to the fixed-base bench without active MPC or attitude presets"
+#endif
+#define GIMBAL_ROLL_ID_RAD 0.01745329252f
+#define GIMBAL_ROLL_ID_US 500000u
+typedef struct {
+    float origin; /**< 本次接管时的编码器角，单位 rad */
+    uint32_t start_us;
+    bool started, complete;
+} RollIdentification;
+#endif
+
 typedef struct {
     GimbalAxisState axis[GIMBAL_AXIS_COUNT];
+#ifdef GIMBAL_ROLL_IDENTIFY
+    RollIdentification identify;
+#endif
+#ifdef GIMBAL_MPC_SOLVER
+    RollHistory roll;
+#endif
     GimbalKinematics kinematics;
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+    GimbalRollTracking tracking;
+#endif
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+    float roll_estimate;    /**< 仅用于横滚位置反馈的短时姿态，单位 rad */
+    float roll_last_rate;   /**< 上一 IMU 样本的横滚欧拉角速度，单位 rad/s */
+    uint32_t roll_sample_us; /**< 上一次参与积分的 IMU 时标，可回绕 */
+#endif
 #ifdef GIMBAL_YAW_DAMPING_BENCH
     uint32_t yaw_rate_us;   /**< 最后一次参与滤波的 IMU 样本时标 */
     float yaw_damping_rate; /**< 本次接管以来的载荷航向角速度低通值，单位 rad/s */
@@ -166,6 +230,11 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
                                           const GimbalMeasurement* measurement, const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT],
                                           uint32_t now_us, GimbalMotorCommand command[GIMBAL_AXIS_COUNT]);
 
+#ifdef GIMBAL_MPC_SOLVER
+/** @brief 仅对本拍已准备的 ROLL 求解结果调用一次，旁路或失败保留 R26 候选 */
+void gimbal_control_apply_roll(GimbalControl* state, const GimbalControlConfig* config,
+                               RollSolution solution, GimbalMotorCommand* command);
+#endif
 void gimbal_control_stop(GimbalControl* state);
 bool gimbal_control_kinematics(const GimbalControlConfig* config, const GimbalMeasurement* measurement,
                                const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us, GimbalKinematics* result);

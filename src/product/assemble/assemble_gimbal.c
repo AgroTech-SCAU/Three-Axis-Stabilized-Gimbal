@@ -136,7 +136,13 @@ SystemStatus assemble_gimbal(void) {
     if(assemble_delay() != SYSTEM_STATUS_OK || assemble_log() != SYSTEM_STATUS_OK) {
         return SYSTEM_STATUS_ERROR;
     }
+#ifdef GIMBAL_ROLL_TRACKING_BENCH
+    log_info("BOOT gimbal-execution-20261201 roll=RollTracking");
+#elif defined(GIMBAL_ROLL_BLEND_BENCH)
+    log_info("BOOT gimbal-execution-20261201 roll=RollBlend");
+#else
     log_info("BOOT gimbal-execution-20261201");
+#endif
     if(assemble_user_io() != SYSTEM_STATUS_OK || assemble_imu() != SYSTEM_STATUS_OK) {
         return SYSTEM_STATUS_ERROR;
     }

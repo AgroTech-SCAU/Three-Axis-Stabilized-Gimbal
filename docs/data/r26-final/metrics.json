@@ -1,0 +1,116 @@
+{
+  "source": "session.log",
+  "overwritten": 14852,
+  "first_us": 1300567455,
+  "last_us": 1305679324,
+  "base_stop_us": null,
+  "axes": {
+    "ROLL": {
+      "attempts": 512,
+      "accepted": 512,
+      "limited_accepted": 0,
+      "limited_ratio": 0.0,
+      "longest_limited_run": null,
+      "rejected": 0,
+      "previous_cancelled_rows": 0,
+      "max_gap_us": 11054,
+      "peak_abs_error_deg": 2.179817931575217,
+      "peak_abs_rate_dps": 45.628009677258724,
+      "peak_abs_encoder_dps": 36.0457978052164,
+      "peak_abs_base_minus_q_deg": 0.964058786087123,
+      "peak_abs_filtered_minus_cmd_deg": 0.0
+    },
+    "PITCH": {
+      "attempts": 512,
+      "accepted": 512,
+      "limited_accepted": 0,
+      "limited_ratio": 0.0,
+      "longest_limited_run": null,
+      "rejected": 0,
+      "previous_cancelled_rows": 0,
+      "max_gap_us": 10253,
+      "peak_abs_error_deg": 0.50597902888003,
+      "peak_abs_rate_dps": 7.475953310866981,
+      "peak_abs_encoder_dps": 3.620622814873787,
+      "peak_abs_base_minus_q_deg": 0.2703787835222354,
+      "peak_abs_filtered_minus_cmd_deg": 0.0
+    }
+  },
+  "full_capture": {
+    "YAW": {
+      "attempts": 23816,
+      "accepted": 23816,
+      "rejected": 0,
+      "limited_accepted": 0,
+      "limited_ratio": 0.0,
+      "first_us": 1226303243,
+      "last_us": 1305683373,
+      "max_gap_us": 6728,
+      "peak_error_us": 1296843514,
+      "peak_abs_error_deg": 33.77437233269469,
+      "peak_abs_rate_dps": 143.4830131414159
+    },
+    "ROLL": {
+      "attempts": 7938,
+      "accepted": 7938,
+      "rejected": 0,
+      "limited_accepted": 0,
+      "limited_ratio": 0.0,
+      "first_us": 1226305397,
+      "last_us": 1305678502,
+      "max_gap_us": 11136,
+      "peak_error_us": 1268027530,
+      "peak_abs_error_deg": 4.285380532901479,
+      "peak_abs_rate_dps": 48.319822694562845
+    },
+    "PITCH": {
+      "attempts": 7938,
+      "accepted": 7938,
+      "rejected": 0,
+      "limited_accepted": 0,
+      "limited_ratio": 0.0,
+      "first_us": 1226308390,
+      "last_us": 1305679324,
+      "max_gap_us": 12063,
+      "peak_error_us": 1264949500,
+      "peak_abs_error_deg": 4.559540837871578,
+      "peak_abs_rate_dps": 60.47982057218333
+    }
+  },
+  "t0_us": 1226303243,
+  "raw_samples": 790,
+  "max_raw_gap_s": 0.17500599999999622,
+  "counter_delta": {
+    "imu_err": 0,
+    "run_wait": 8,
+    "log_drop": 0
+  },
+  "roll_cancel_flags": 4,
+  "roll_motion": {
+    "first_imu_s": 74.263587,
+    "last_imu_s": 79.374247,
+    "samples": 512,
+    "pp_deg": 3.713855132258483,
+    "same_window_pp_deg": 3.6821705661877484,
+    "fit_start_s": 74.35,
+    "fit_end_s": 76.45,
+    "rx_seq_gaps": 0,
+    "imu_minus_encoder_us": -472.81250000030803,
+    "fitted_hz": 3.41,
+    "load_amp_deg": 1.6597204340069711,
+    "encoder_amp_deg": 0.896571295940359,
+    "load_relative_phase_deg": -73.2484307148288,
+    "gyro_integral_amp_deg": 1.7923112593009685,
+    "fusion_difference_amp_deg": 1.119807916528025,
+    "gyro_relative_phase_deg": -35.638604046663886
+  },
+  "yaw_change_at_raw_peak": {
+    "time_s": 70.568591,
+    "imu_deg": 33.45695371419221,
+    "joint_deg": 32.61052316344545,
+    "gyro_integral_deg": 33.00271551170566,
+    "rate_dps": -21.271709407079204,
+    "joint_absolute_deg": 33.692439367990985,
+    "cmd_absolute_deg": 2.614750193859025
+  }
+}

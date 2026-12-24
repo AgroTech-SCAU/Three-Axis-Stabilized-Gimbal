@@ -113,6 +113,9 @@ typedef enum {
 
 typedef struct {
     const GimbalPortOps* ops;
+#ifdef GIMBAL_MPC_SOLVER
+    RollSolve roll_solve; /**< 主循环单次同步调用，计时覆盖约束准备、更新和求解 */
+#endif
     GimbalControlConfig control;
     uint16_t motor_id[GIMBAL_AXIS_COUNT];
     GimbalBootMode boot_mode; /**< 默认自动增稳，手动启动等待 PA15，只读诊断禁止接管 */

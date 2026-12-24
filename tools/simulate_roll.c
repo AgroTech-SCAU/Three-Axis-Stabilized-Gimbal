@@ -21,6 +21,17 @@ typedef struct {
 static const double rad = 0.017453292519943295;
 static const double quantum = 0.036;
 
+#ifdef GIMBAL_ROLL_HOST
+/* 主机动态库每次只跑一个闭环，采样值与命令均用 rad */
+static GimbalControl host_state;
+static GimbalControlConfig host_config;
+#ifdef GIMBAL_MPC_SOLVER
+static RollSolve host_solve;
+#endif
+static GimbalMeasurement host_imu;
+static GimbalMotorFeedback host_feedback[GIMBAL_AXIS_COUNT];
+#endif
+
 /* 由 R25 与 R22 的 ROLL 回包和随后的位置请求拟合，取样周期 10 ms */
 static const Servo models[] = {
     {"r25",       0.60772572, 0.05213732, 0.32275136,  0.00000000},
@@ -36,8 +47,123 @@ static const Servo models[] = {
 
 static double base_angle(Move motion, int ramp, int tick);
 static int simulate(Servo model, Move motion, int ramp, int delay, int timeline);
+#ifdef GIMBAL_ROLL_HOST
+static void roll_host_init(void);
+#endif
 
 // ! ========================= 接 口 函 数 实 现 ========================= ! //
+
+#ifdef GIMBAL_ROLL_HOST
+int roll_host_start(int mode) {
+#ifndef GIMBAL_MPC_SOLVER
+    if(mode != 0) return 0;
+#endif
+    roll_host_init();
+    if(gimbal_control_start(&host_state, &host_config, &host_imu, host_feedback, 0) != GIMBAL_CONTROL_OK) return 0;
+#ifdef GIMBAL_ROLL_COMPARE
+    host_state.roll.use_lqr = mode == 3;
+    host_state.roll.mode = mode == 3 ? ROLL_ACTIVE : (RollMode)mode;
+#elif defined(GIMBAL_MPC_SOLVER)
+    host_state.roll.mode = (RollMode)mode;
+#endif
+    return 1;
+}
+
+int roll_host_step(uint32_t us, float q, float roll, float rate, float target, int cancelled, float out[7]) {
+    host_imu.timestamp_us = host_imu.acc_timestamp_us = us;
+    ++host_imu.sequence;
+    host_imu.roll = roll;
+    host_imu.gyro[0] = rate;
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        host_feedback[i].rx_timestamp_us = us;
+        ++host_feedback[i].sequence;
+    }
+    const unsigned axis = GIMBAL_AXIS_ROLL;
+    host_feedback[axis].position = q;
+    host_feedback[axis].target_cancelled = cancelled != 0;
+    host_state.axis[axis].target = target;
+    GimbalMotorCommand cmd[GIMBAL_AXIS_COUNT];
+    if(gimbal_control_update(&host_state, &host_config, &host_imu, host_feedback, us, cmd) != GIMBAL_CONTROL_OK ||
+       !cmd[axis].updated) return 0;
+#ifdef GIMBAL_MPC_SOLVER
+    if(host_state.roll.prepared) {
+        gimbal_control_apply_roll(&host_state, &host_config, host_solve(&host_state.roll.input), &cmd[axis]);
+    }
+    out[1] = host_state.roll.result.status;
+    out[2] = host_state.roll.result.move;
+    out[3] = host_state.roll.result.iterations;
+    out[6] = host_state.roll.input.error;
+#else
+    out[1] = host_state.axis[GIMBAL_AXIS_YAW].command;
+    out[2] = host_state.axis[GIMBAL_AXIS_PITCH].command;
+    out[3] = host_state.axis[axis].rate;
+    out[6] = host_state.axis[axis].error;
+#endif
+    out[0] = cmd[axis].position;
+    out[4] = host_state.axis[axis].command_base;
+    out[5] = host_state.axis[axis].rate_limited;
+    return 1;
+}
+
+#ifdef GIMBAL_ROLL_FOLLOW
+void roll_host_preview(float out[3]) {
+    out[0] = host_state.roll.input.drift;
+    out[1] = host_state.roll.follow.stage;
+    out[2] = host_state.roll.follow.freeze_offset;
+}
+#endif
+
+#ifndef GIMBAL_MPC_SOLVER
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+/* 仅在主机拆分角度反馈与参数修改的贡献，每次启动重新装入完整配置 */
+void roll_host_ablate(int use_blend, int use_tuning) {
+    if(!use_blend) host_config.roll_gyro_weight = 0.0f;
+    if(!use_tuning) {
+        host_config.axis[GIMBAL_AXIS_ROLL].kd = 0.012f;
+        host_config.axis[GIMBAL_AXIS_ROLL].goal_filter_s = 0.020f;
+    }
+}
+#endif
+
+/* 固定测量回放，首帧只还原外环起点，后续不覆盖控制器自己的指令历史 */
+int roll_host_replay(uint32_t now, uint32_t sample_us, uint32_t rx, int start, const float row[7], float out[6]) {
+    const unsigned r = GIMBAL_AXIS_ROLL;
+    if(start) roll_host_init();
+    if(sample_us != host_imu.timestamp_us) ++host_imu.sequence;
+    host_imu.timestamp_us = host_imu.acc_timestamp_us = sample_us;
+    host_imu.roll = row[1];
+    host_imu.gyro[0] = row[2];
+    host_imu.yaw = row[5];
+    host_imu.pitch = row[6];
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        if(host_feedback[i].rx_timestamp_us != rx) ++host_feedback[i].sequence;
+        host_feedback[i].rx_timestamp_us = rx;
+    }
+    host_feedback[r].position = row[0];
+    if(start) {
+        if(gimbal_control_start(&host_state, &host_config, &host_imu, host_feedback, now) != GIMBAL_CONTROL_OK) return 0;
+        host_state.axis[r].command = host_state.axis[r].filtered_goal = row[4];
+        return 1;
+    }
+    host_state.axis[r].target = row[3];
+    GimbalMotorCommand cmd[GIMBAL_AXIS_COUNT];
+    if(gimbal_control_update(&host_state, &host_config, &host_imu, host_feedback, now, cmd) != GIMBAL_CONTROL_OK) return 0;
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) out[i] = host_state.axis[i].command;
+    out[3] = host_state.axis[r].error;
+    out[4] = cmd[r].updated;
+#ifdef GIMBAL_ROLL_BLEND_BENCH
+    out[5] = host_state.roll_estimate;
+#else
+    out[5] = host_imu.roll;
+#endif
+    return 1;
+}
+#endif
+
+double roll_host_base(double angle, int ticks, int ramp, int k) {
+    return base_angle((Move){angle, ticks}, ramp, k);
+}
+#endif
 
 int main(int argc, char** argv) {
     const Move moves[] = {{5, 24}, {15, 30}, {15, 19}, {20, 20}, {25, 20}, {20, 16}};
@@ -61,6 +187,20 @@ int main(int argc, char** argv) {
 }
 
 // ! ========================= 私 有 函 数 实 现 ========================= ! //
+
+#ifdef GIMBAL_ROLL_HOST
+static void roll_host_init(void) {
+    GimbalConfig config = gimbal_project_config(NULL);
+    host_config = config.control;
+#ifdef GIMBAL_MPC_SOLVER
+    host_solve = config.roll_solve;
+#endif
+    host_imu = (GimbalMeasurement){ .valid = true };
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        host_feedback[i] = (GimbalMotorFeedback){ .ready = true, .velocity_valid = true };
+    }
+}
+#endif
 
 static double base_angle(Move motion, int ramp, int tick) {
     /* 梯形速度，起步和刹车时间相同，结束后底座停在新位置 */

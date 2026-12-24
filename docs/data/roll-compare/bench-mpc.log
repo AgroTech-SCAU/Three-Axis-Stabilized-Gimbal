@@ -1,0 +1,1405 @@
+================ FRAME 000042 SUMMARY t=43071ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.30/1.76/0.47
+[MOTOR] Y#1 pos=0.01774rad(1.02deg) age=14ms | R#8 pos=0.04524rad(2.59deg) age=1ms | P#2 pos=-0.01005rad(-0.58deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=43/43 err=0/0
+================ END FRAME 000042 ================
+
+================ FRAME 000043 SUMMARY t=44071ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.31/1.74/0.49
+[MOTOR] Y#1 pos=0.01736rad(0.99deg) age=14ms | R#8 pos=0.04524rad(2.59deg) age=1ms | P#2 pos=-0.01005rad(-0.58deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=44/44 err=0/0
+================ END FRAME 000043 ================
+
+================ FRAME 000044 SUMMARY t=45071ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.31/1.72/0.48
+[MOTOR] Y#1 pos=0.01812rad(1.04deg) age=14ms | R#8 pos=0.04524rad(2.59deg) age=1ms | P#2 pos=-0.01005rad(-0.58deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=45/45 err=0/0
+================ END FRAME 000044 ================
+[INFO] COMPARE next=MPC last=R26
+[INFO] FOLLOW steps=6 next=2 budget_us=250 revision=4
+[INFO] BENCH manual preset_deg Y/R/P=0/0/0 still_ms=0 gate=STATE
+[INFO] TRACE TILT recording
+
+================ FRAME 000077 SUMMARY t=78071ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.23/1.77/0.90
+[MOTOR] Y#1 pos=0.01774rad(1.02deg) age=14ms | R#8 pos=0.04524rad(2.59deg) age=1ms | P#2 pos=-0.01005rad(-0.58deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=78/78 err=0/0
+================ END FRAME 000077 ================
+[INFO] TARGET rearming; waiting inputs
+[INFO] DM resume mode
+[INFO] TARGET resume requested
+[INFO] DM resume wait position
+[INFO] DM resume wait enabled
+[INFO] DM resume ready pos=0.018 rad
+[INFO] RUN started
+
+================ FRAME 000078 SUMMARY t=79071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.45/1.71/0.90
+[MOTOR] Y#1 pos=0.01736rad(0.99deg) age=1ms | R#8 pos=0.04461rad(2.56deg) age=1ms | P#2 pos=-0.01005rad(-0.58deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=80/80 err=0/0
+================ END FRAME 000078 ================
+
+================ FRAME 000079 SUMMARY t=80071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.18/1.54/-29.23
+[MOTOR] Y#1 pos=-0.48390rad(-27.73deg) age=1ms | R#8 pos=0.04273rad(2.45deg) age=0ms | P#2 pos=-0.01257rad(-0.72deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=81/81 err=0/0
+================ END FRAME 000079 ================
+
+================ FRAME 000080 SUMMARY t=81071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=0.37/1.60/0.04
+[MOTOR] Y#1 pos=0.01049rad(0.60deg) age=2ms | R#8 pos=0.04084rad(2.34deg) age=1ms | P#2 pos=-0.01634rad(-0.94deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=82/82 err=0/0
+================ END FRAME 000080 ================
+
+================ FRAME 000081 SUMMARY t=82071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.75C RPY_deg=0.01/1.47/22.03
+[MOTOR] Y#1 pos=0.37556rad(21.52deg) age=1ms | R#8 pos=0.03958rad(2.27deg) age=0ms | P#2 pos=-0.00628rad(-0.36deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=83/83 err=0/0
+================ END FRAME 000081 ================
+
+================ FRAME 000082 SUMMARY t=83071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.75C RPY_deg=0.38/0.42/-9.40
+[MOTOR] Y#1 pos=-0.14553rad(-8.34deg) age=2ms | R#8 pos=0.04775rad(2.74deg) age=1ms | P#2 pos=-0.03519rad(-2.02deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=84/84 err=0/0
+================ END FRAME 000082 ================
+
+================ FRAME 000083 SUMMARY t=84071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.75C RPY_deg=-0.76/2.28/-0.84
+[MOTOR] Y#1 pos=-0.00858rad(-0.49deg) age=1ms | R#8 pos=0.04335rad(2.48deg) age=0ms | P#2 pos=-0.01005rad(-0.58deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=85/85 err=0/0
+================ END FRAME 000083 ================
+
+================ FRAME 000084 SUMMARY t=85071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.16/0.62/-38.31
+[MOTOR] Y#1 pos=-0.63840rad(-36.58deg) age=1ms | R#8 pos=0.03519rad(2.02deg) age=0ms | P#2 pos=0.02450rad(1.40deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=86/86 err=0/0
+================ END FRAME 000084 ================
+
+================ FRAME 000085 SUMMARY t=86071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=0.09/1.02/0.39
+[MOTOR] Y#1 pos=0.01087rad(0.62deg) age=1ms | R#8 pos=0.04210rad(2.41deg) age=0ms | P#2 pos=-0.02576rad(-1.48deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=87/87 err=0/0
+================ END FRAME 000085 ================
+
+================ FRAME 000086 SUMMARY t=87071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.63/1.05/0.88
+[MOTOR] Y#1 pos=0.02041rad(1.17deg) age=1ms | R#8 pos=0.04650rad(2.66deg) age=0ms | P#2 pos=-0.02262rad(-1.30deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=88/88 err=0/0
+================ END FRAME 000086 ================
+
+================ FRAME 000087 SUMMARY t=88071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.13/2.48/0.63
+[MOTOR] Y#1 pos=-0.00095rad(-0.05deg) age=2ms | R#8 pos=0.04084rad(2.34deg) age=1ms | P#2 pos=0.17781rad(10.19deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=0 log_drop=0
+[LED] state=RUN init=OK send=OK tx=89/89 err=0/0
+================ END FRAME 000087 ================
+
+================ FRAME 000088 WAIT t=89003ms ================
+[WAIT] reason=RUN_INPUT input=IMU axes=UNKNOWN elapsed=0/30ms
+[WAIT_IMU] ref_us=89003850 seq=87516 gyro_age_us=142 acc_age_us=909 limit_us=10000 flags=0x36 raw_ok=0 snapshot_valid=0 calibrated=1 finite=1 errors=0 rejected=0 discontinuities=1
+[Y#1] reason=OK ready=1 age=1ms limit=20ms
+[R#8] reason=OK ready=1 age=3ms limit=60ms
+[P#2] reason=OK ready=1 age=8ms limit=60ms
+================ END FRAME 000088 ================
+
+================ FRAME 000089 SUMMARY t=89071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.28/1.40/0.44
+[MOTOR] Y#1 pos=0.00248rad(0.14deg) age=1ms | R#8 pos=0.03644rad(2.09deg) age=0ms | P#2 pos=0.38202rad(21.89deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=1 log_drop=0
+[LED] state=RUN init=OK send=OK tx=92/92 err=0/0
+================ END FRAME 000089 ================
+
+================ FRAME 000090 SUMMARY t=90071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=15.83/2.89/2.90
+[MOTOR] Y#1 pos=0.01621rad(0.93deg) age=1ms | R#8 pos=-0.11875rad(-6.80deg) age=0ms | P#2 pos=0.13886rad(7.96deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=1 log_drop=0
+[LED] state=RUN init=OK send=OK tx=93/93 err=0/0
+================ END FRAME 000090 ================
+
+================ FRAME 000091 SUMMARY t=91071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-27.00/0.13/1.13
+[MOTOR] Y#1 pos=-0.04101rad(-2.35deg) age=1ms | R#8 pos=-0.24819rad(-14.22deg) age=0ms | P#2 pos=0.10556rad(6.05deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=2 log_drop=0
+[LED] state=RUN init=OK send=OK tx=95/95 err=0/0
+================ END FRAME 000091 ================
+
+================ FRAME 000092 SUMMARY t=92071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=19.74/3.30/1.21
+[MOTOR] Y#1 pos=-0.04673rad(-2.68deg) age=1ms | R#8 pos=0.15394rad(8.82deg) age=0ms | P#2 pos=0.12001rad(6.88deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=2 log_drop=0
+[LED] state=RUN init=OK send=OK tx=96/96 err=0/0
+================ END FRAME 000092 ================
+
+================ FRAME 000093 SUMMARY t=93071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-20.82/2.65/0.93
+[MOTOR] Y#1 pos=-0.03185rad(-1.83deg) age=2ms | R#8 pos=0.24316rad(13.93deg) age=1ms | P#2 pos=0.14074rad(8.06deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=5 log_drop=0
+[LED] state=RUN init=OK send=OK tx=99/99 err=0/0
+================ END FRAME 000093 ================
+
+================ FRAME 000094 SUMMARY t=94071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-4.02/6.32/-0.25
+[MOTOR] Y#1 pos=-0.06313rad(-3.62deg) age=1ms | R#8 pos=0.11058rad(6.34deg) age=0ms | P#2 pos=0.38453rad(22.03deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=5 log_drop=0
+[LED] state=RUN init=OK send=OK tx=100/100 err=0/0
+================ END FRAME 000094 ================
+
+================ FRAME 000095 SUMMARY t=95071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=2.30/1.22/-0.68
+[MOTOR] Y#1 pos=-0.10281rad(-5.89deg) age=1ms | R#8 pos=0.09865rad(5.65deg) age=0ms | P#2 pos=0.39835rad(22.82deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=5 log_drop=0
+[LED] state=RUN init=OK send=OK tx=101/101 err=0/0
+================ END FRAME 000095 ================
+
+================ FRAME 000096 SUMMARY t=96071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=0.31/0.54/1.75
+[MOTOR] Y#1 pos=-0.08564rad(-4.91deg) age=1ms | R#8 pos=0.07477rad(4.28deg) age=0ms | P#2 pos=-0.22180rad(-12.71deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=5 log_drop=0
+[LED] state=RUN init=OK send=OK tx=102/102 err=0/0
+================ END FRAME 000096 ================
+
+================ FRAME 000097 SUMMARY t=97071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=3.15/1.06/1.94
+[MOTOR] Y#1 pos=-0.17948rad(-10.28deg) age=1ms | R#8 pos=0.05027rad(2.88deg) age=0ms | P#2 pos=-0.07100rad(-4.07deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=5 log_drop=0
+[LED] state=RUN init=OK send=OK tx=103/103 err=0/0
+================ END FRAME 000097 ================
+
+================ FRAME 000098 SUMMARY t=98071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-6.30/3.73/-1.70
+[MOTOR] Y#1 pos=-0.13027rad(-7.46deg) age=2ms | R#8 pos=0.18850rad(10.80deg) age=1ms | P#2 pos=0.31981rad(18.32deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=5 log_drop=0
+[LED] state=RUN init=OK send=OK tx=104/104 err=0/0
+================ END FRAME 000098 ================
+
+================ FRAME 000099 SUMMARY t=99071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-17.81/6.21/-0.77
+[MOTOR] Y#1 pos=-0.12150rad(-6.96deg) age=1ms | R#8 pos=0.15080rad(8.64deg) age=0ms | P#2 pos=0.21865rad(12.53deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=8 log_drop=0
+[LED] state=RUN init=OK send=OK tx=108/108 err=0/0
+================ END FRAME 000099 ================
+
+================ FRAME 000100 SUMMARY t=100071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-8.78/2.96/0.14
+[MOTOR] Y#1 pos=-0.07343rad(-4.21deg) age=4ms | R#8 pos=0.08294rad(4.75deg) age=1ms | P#2 pos=0.20106rad(11.52deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=RUN init=OK send=OK tx=112/112 err=0/0
+================ END FRAME 000100 ================
+
+================ FRAME 000101 SUMMARY t=101071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=0.44/0.76/0.89
+[MOTOR] Y#1 pos=-0.05512rad(-3.16deg) age=3ms | R#8 pos=0.04901rad(2.81deg) age=0ms | P#2 pos=0.20295rad(11.63deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=RUN init=OK send=OK tx=113/113 err=0/0
+================ END FRAME 000101 ================
+
+================ FRAME 000102 SUMMARY t=102071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.39/2.84/1.04
+[MOTOR] Y#1 pos=-0.01278rad(-0.73deg) age=3ms | R#8 pos=0.04650rad(2.66deg) age=0ms | P#2 pos=-0.02262rad(-1.30deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=RUN init=OK send=OK tx=114/114 err=0/0
+================ END FRAME 000102 ================
+
+================ FRAME 000103 SUMMARY t=103071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.39/1.05/0.96
+[MOTOR] Y#1 pos=-0.04101rad(-2.35deg) age=4ms | R#8 pos=0.05027rad(2.88deg) age=1ms | P#2 pos=-0.01571rad(-0.90deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=RUN init=OK send=OK tx=115/115 err=0/0
+================ END FRAME 000103 ================
+
+================ FRAME 000104 SUMMARY t=104071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.62C RPY_deg=-0.43/1.40/1.02
+[MOTOR] Y#1 pos=-0.04215rad(-2.42deg) age=3ms | R#8 pos=0.05278rad(3.02deg) age=0ms | P#2 pos=-0.01445rad(-0.83deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=RUN init=OK send=OK tx=116/116 err=0/0
+================ END FRAME 000104 ================
+
+================ FRAME 000105 SUMMARY t=105071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.37/1.24/1.01
+[MOTOR] Y#1 pos=-0.04215rad(-2.42deg) age=1ms | R#8 pos=0.05278rad(3.02deg) age=10ms | P#2 pos=-0.01445rad(-0.83deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=RUN init=OK send=OK tx=117/117 err=0/0
+================ END FRAME 000105 ================
+
+================ FRAME 000106 SUMMARY t=106071ms ================
+[SYS] state=RUN run_ready=YES | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.26/1.41/0.61
+[MOTOR] Y#1 pos=-0.04673rad(-2.68deg) age=1ms | R#8 pos=0.05278rad(3.02deg) age=0ms | P#2 pos=-0.01445rad(-0.83deg) age=5ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=RUN init=OK send=OK tx=118/118 err=0/0
+================ END FRAME 000106 ================
+[INFO] TARGET manual; wait for green
+[INFO] COMPARE requested=MPC accepted=2794
+[INFO] FOLLOW steps=6 preview=2794 confirmed=34 applied=34
+[INFO] MPC mode=2 n=2794 p95_le_us=39 max_us=185 iter=27 fail=0 status=0 skip=1 cancel=0 reject=0
+
+================ FRAME 000107 SUMMARY t=107071ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.43/1.29/0.85
+[MOTOR] Y#1 pos=-0.04444rad(-2.55deg) age=3ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=121/121 err=0/0
+================ END FRAME 000107 ================
+
+================ FRAME 000108 SUMMARY t=107211ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.46/1.30/0.89
+[MOTOR] Y#1 pos=-0.04521rad(-2.59deg) age=4ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=121/121 err=0/0
+================ END FRAME 000108 ================
+
+================ FRAME 000109 SUMMARY t=108211ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.42/1.18/0.88
+[MOTOR] Y#1 pos=-0.04482rad(-2.57deg) age=4ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=122/122 err=0/0
+================ END FRAME 000109 ================
+
+================ FRAME 000110 SUMMARY t=109211ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.40/1.27/0.89
+[MOTOR] Y#1 pos=-0.04482rad(-2.57deg) age=4ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=123/123 err=0/0
+================ END FRAME 000110 ================
+TRACE count=1024 overwritten=4565 tilt_axes=3
+tilt,ref_us,event_us,axis,imu_us,imu_seq,rx_us,rx_seq,q_urad,v_urads,error_urad,rate_urads,filtered_urad,base_urad,cmd_urad,accepted,limited,previous_cancelled
+tilt_total,axis,first_us,last_us,max_gap_us,attempts,accepted,limited_accepted,peak_error_us,peak_error_urad,peak_rate_urads
+tilt_total,0,78542258,106482464,7927,8385,8385,0,84889453,890378,3321668
+tilt_total,1,78540454,106480441,13867,2795,2795,16,91120564,495666,3740008
+tilt_total,2,78545496,106475341,10810,2794,2794,0,99105421,89756,1144814
+tilt,101365312,101365376,2,101364595,99902,101365273,9866,202946,-28274,-10891,189963,200207,202630,200207,1,0,0
+tilt,101370505,101370635,1,101369585,99907,101370382,9865,43353,-31415,-166,-41999,45464,44585,45464,1,0,0
+tilt,101375415,101375480,2,101374575,99912,101375397,9867,201690,-160221,-13929,97304,197168,200207,197168,1,0,0
+tilt,101380494,101380624,1,101379564,99917,101380377,9866,43982,-61261,1418,-35537,45139,45464,45139,1,0,0
+tilt,101385405,101385469,2,101384555,99922,101385390,9868,199176,-463384,-16442,14237,193518,197168,193518,1,0,0
+tilt,101390353,101390458,1,101389544,99927,101390340,9867,43353,18849,2402,-9874,45776,45139,45776,1,0,0
+tilt,101395390,101395455,2,101394534,99932,101395352,9869,197292,-215199,-19350,-107143,189529,193518,189529,1,0,0
+tilt,101400353,101400458,1,101399524,99937,101400329,9868,43353,-59690,3398,37608,45836,45776,45836,1,0,0
+tilt,101405387,101405452,2,101404514,99942,101405345,9870,194778,-105243,-20847,-192477,185558,189529,185558,1,0,0
+tilt,101410474,101410604,1,101409504,99947,101410357,9869,43353,-7853,3467,60414,45664,45836,45664,1,0,0
+tilt,101415393,101415458,2,101414493,99952,101415374,9871,192265,-94247,-21771,-168005,181754,185558,181754,1,0,0
+tilt,101420471,101420600,1,101419483,99957,101420352,9870,43353,1570,3509,81645,45427,45664,45427,1,0,0
+tilt,101425382,101425447,2,101424473,99962,101425364,9872,190380,-84823,-19833,-226530,179259,181754,179259,1,0,0
+tilt,101430454,101430583,1,101429463,99967,101430344,9871,43353,51836,4391,82204,45410,45427,45410,1,0,0
+tilt,101435509,101435573,2,101434453,99972,101435359,9873,188495,-70685,-17015,-156184,177870,179259,177870,1,0,0
+tilt,101440436,101440566,1,101439443,99977,101440337,9872,43982,10995,5272,74700,44889,45410,44889,1,0,0
+tilt,101445490,101445555,2,101444432,99982,101445354,9874,186610,-32986,-15470,205,176791,177870,176791,1,0,0
+tilt,101450417,101450546,1,101449422,99987,101450299,9873,43982,4712,5508,49772,44814,44889,44814,1,0,0
+tilt,101455455,101455520,2,101454412,99992,101455313,9875,185982,-61261,-15002,43787,176004,176791,176004,1,0,0
+tilt,101460559,101460664,1,101460400,99998,101460393,9874,43982,0,5507,31538,44707,44814,44707,1,0,0
+tilt,101465483,101465548,2,101465390,100003,101465306,9876,184725,-15707,-15616,202296,174799,176004,174799,1,0,0
+tilt,101470572,101470678,1,101470380,100008,101470415,9875,43353,-18849,5712,23372,45317,44707,45317,1,0,0
+tilt,101475505,101475570,2,101475370,100013,101475334,9877,184725,-17278,-17136,223459,173483,174799,173483,1,0,0
+tilt,101480469,101480574,1,101480360,100018,101480308,9876,43982,-91106,5322,21483,44725,45317,44725,1,0,0
+tilt,101485501,101485566,2,101485350,100023,101485367,9878,184725,-20420,-19476,216055,171830,173483,171830,1,0,0
+tilt,101490450,101490556,1,101490339,100028,101490429,9877,43353,-29845,4587,26101,45207,44725,45207,1,0,0
+tilt,101495489,101495554,2,101495329,100033,101495320,9879,182840,-108384,-21930,134131,169310,171830,169310,1,0,0
+tilt,101500448,101500554,1,101500319,100038,101500425,9878,43353,-26703,3695,45213,45140,45207,45140,1,0,0
+tilt,101505487,101505551,2,101505309,100043,101505327,9880,182212,-75398,-24138,49969,166712,169310,166712,1,0,0
+tilt,101510449,101510555,1,101510299,100048,101510420,9879,43353,-1570,2604,61365,45039,45140,45039,1,0,0
+tilt,101515344,101515409,2,101514291,100052,101515320,9881,180327,-83252,-24766,-47929,164198,166712,164198,1,0,0
+tilt,101520448,101520554,1,101520278,100058,101520416,9880,43353,0,1351,61153,44901,45039,44901,1,0,0
+tilt,101525374,101525440,2,101525268,100063,101525307,9882,177814,-116238,-25081,-89456,161564,164198,161564,1,0,0
+tilt,101530463,101530569,1,101530258,100068,101530305,9881,43353,1570,-47,56448,44720,44901,44720,1,0,0
+tilt,101535393,101535458,2,101535248,100073,101535338,9883,174672,-562345,-23794,-123425,159203,161564,159203,1,0,0
+tilt,101540364,101540470,1,101540238,100078,101540332,9882,43353,9424,-2119,42579,44358,44720,44358,1,0,0
+tilt,101545416,101545481,2,101545228,100083,101545400,9884,172159,-171216,-22799,-206471,157151,159203,157151,1,0,0
+tilt,101550386,101550507,1,101550218,100088,101550363,9883,43353,0,-3670,10942,44048,44358,44048,1,0,0
+tilt,101555420,101555509,2,101555208,100093,101555363,9885,169646,-97389,-20239,-173393,155790,157151,155790,1,0,0
+tilt,101560375,101560504,1,101560198,100098,101560353,9884,43353,-3141,-5284,-15602,43727,44048,43727,1,0,0
+tilt,101565424,101565498,2,101565187,100103,101565358,9886,167761,-86393,-19377,-110514,154521,155790,154521,1,0,0
+tilt,101570352,101570481,1,101570177,100108,101570318,9885,43353,1570,-6637,-49394,43437,43727,43437,1,0,0
+tilt,101575405,101575470,2,101575167,100113,101575324,9887,165876,-53407,-18566,-27400,153292,154521,153292,1,0,0
+tilt,101580476,101580581,1,101580157,100118,101580408,9886,43353,-28274,-7203,-69291,43312,43437,43312,1,0,0
+tilt,101585387,101585452,2,101585147,100123,101585320,9888,163991,-53407,-18683,118516,151756,153292,151756,1,0,0
+tilt,101590458,101590563,1,101590137,100128,101590407,9887,43353,-10995,-7470,-91169,43271,43312,43271,1,0,0
+tilt,101595379,101595444,2,101595126,100133,101595292,9889,163362,-105243,-20763,130231,149825,151756,149825,1,0,0
+tilt,101600459,101600564,1,101600116,100138,101600401,9888,43353,0,-7065,-106041,43367,43271,43367,1,0,0
+tilt,101605381,101605445,2,101605106,100143,101605315,9890,161477,-40840,-22397,117436,147367,149825,147367,1,0,0
+tilt,101610459,101610565,1,101610096,100148,101610395,9889,43353,-6283,-6014,-121680,43607,43367,43607,1,0,0
+tilt,101615378,101615442,2,101615086,100153,101615312,9891,159592,-72256,-24632,79091,144369,147367,144369,1,0,0
+tilt,101620448,101620553,1,101620076,100158,101620386,9890,42725,-10995,-4675,-109717,44530,43607,44530,1,0,0
+tilt,101625359,101625423,2,101625066,100163,101625275,9892,157707,-84823,-26533,-60443,141159,144369,141159,1,0,0
+tilt,101630429,101630535,1,101630056,100168,101630379,9891,42725,-10995,-3147,-90026,44936,44530,44936,1,0,0
+tilt,101635467,101635532,2,101635053,100173,101635403,9893,154566,-309446,-27275,-120058,137715,141159,137715,1,0,0
+tilt,101640427,101640533,1,101640035,100178,101640371,9892,42725,-9424,-1686,-74589,45263,44936,45263,1,0,0
+tilt,101645466,101645531,2,101645025,100183,101645404,9894,151424,-201061,-28020,-135984,134153,137715,134153,1,0,0
+tilt,101650425,101650531,1,101650015,100188,101650366,9893,42725,-3141,-89,-51796,45543,45263,45543,1,0,0
+tilt,101655583,101655648,2,101655005,100193,101655464,9895,147654,-636172,-29007,-265969,130206,134153,130206,1,0,0
+tilt,101660440,101660546,1,101659995,100198,101660427,9894,42725,3141,1363,-32013,45738,45543,45738,1,0,0
+tilt,101665377,101665442,2,101664985,100203,101665335,9896,144513,-265464,-27254,-317097,127201,130206,127201,1,0,0
+tilt,101670353,101670459,1,101669974,100208,101670317,9895,43353,0,3211,-22082,45365,45738,45365,1,0,0
+tilt,101675406,101675471,2,101674964,100213,101675362,9897,140743,-153938,-25160,-223345,124561,127201,124561,1,0,0
+tilt,101680380,101680486,1,101679954,100218,101680345,9896,43353,0,4526,-16982,45409,45365,45409,1,0,0
+tilt,101685540,101685605,2,101684944,100223,101685428,9898,136973,-257610,-23041,-143563,122208,124561,122208,1,0,0
+tilt,101690496,101690602,1,101689934,100228,101690371,9897,43353,0,5618,-23729,45395,45409,45395,1,0,0
+tilt,101695529,101695594,2,101694923,100233,101695420,9899,134460,-116238,-22332,-44615,120027,122208,120027,1,0,0
+tilt,101700482,101700588,1,101699914,100238,101700365,9898,43353,0,6709,-15538,45409,45395,45409,1,0,0
+tilt,101705402,101705467,2,101704903,100243,101705385,9900,131318,-444535,-22519,90496,117439,120027,117439,1,0,0
+tilt,101710481,101710587,1,101709893,100248,101710390,9899,43353,0,8101,-18868,45569,45409,45569,1,0,0
+tilt,101715402,101715467,2,101714883,100253,101715386,9901,128805,-221482,-23622,108532,114480,117439,114480,1,0,0
+tilt,101720480,101720585,1,101719873,100258,101720384,9900,43353,-3141,9099,-14839,45746,45569,45746,1,0,0
+tilt,101725530,101725595,2,101724863,100263,101725417,9902,126292,-108384,-24914,104143,111213,114480,111213,1,0,0
+tilt,101730500,101730606,1,101729853,100268,101730411,9901,43353,0,10610,-2116,46117,45746,46117,1,0,0
+tilt,101735431,101735496,2,101734842,100273,101735315,9903,123778,-108384,-27770,109276,107297,111213,107297,1,0,0
+tilt,101740522,101740628,1,101739832,100278,101740405,9902,43353,0,11380,703,46441,46117,46441,1,0,0
+tilt,101745330,101745395,2,101744822,100283,101745310,9904,120008,-218340,-31625,28249,102180,107297,102180,1,0,0
+tilt,101750406,101750512,1,101749812,100288,101750294,9903,43353,-1570,11863,18723,46741,46441,46741,1,0,0
+tilt,101755327,101755391,2,101754802,100293,101755308,9905,115610,-304734,-34539,-109413,96343,102180,96343,1,0,0
+tilt,101760406,101760511,1,101759792,100298,101760286,9904,43353,-3141,12346,27002,47096,46741,47096,1,0,0
+tilt,101765322,101765387,2,101764782,100303,101765303,9906,111212,-312588,-36881,-200976,90237,96343,90237,1,0,0
+tilt,101770519,101770648,1,101769772,100308,101770409,9905,43353,-32986,12351,16808,47417,47096,47417,1,0,0
+tilt,101775318,101775383,2,101774762,100313,101775298,9907,104929,-372278,-35458,-325699,84587,90237,84587,1,0,0
+tilt,101780516,101780645,1,101779751,100318,101780406,9906,43982,-3141,12149,16404,47118,47417,47118,1,0,0
+tilt,101785316,101785380,2,101784741,100323,101785297,9908,98646,-389557,-34519,-359714,79049,84587,79049,1,0,0
+tilt,101790547,101790652,1,101789731,100328,101790495,9907,43982,-4712,11962,7349,47405,47118,47405,1,0,0
+tilt,101795332,101795397,2,101794721,100333,101795321,9909,91106,-867079,-32702,-331100,73434,79049,73434,1,0,0
+tilt,101800418,101800548,1,101799711,100338,101800325,9908,44610,12566,11685,-2123,47147,47405,47147,1,0,0
+tilt,101805492,101805556,2,101804701,100343,101805351,9910,84823,-622035,-30497,-316071,68278,73434,68278,1,0,0
+tilt,101810461,101810567,1,101809691,100348,101810318,9909,44610,-4712,11211,-9390,47447,47147,47447,1,0,0
+tilt,101815374,101815446,2,101814680,100353,101815361,9911,78539,-611039,-27717,-211678,63728,68278,63728,1,0,0
+tilt,101820459,101820565,1,101819670,100358,101820344,9910,44610,-3141,10503,4336,47771,47447,47771,1,0,0
+tilt,101825378,101825443,2,101824660,100363,101825346,9912,73513,-479092,-27007,-25175,59157,63728,59157,1,0,0
+tilt,101830457,101830563,1,101829650,100368,101830340,9911,44610,0,10012,-6582,48212,47771,48212,1,0,0
+tilt,101835497,101835562,2,101834640,100373,101835370,9913,68486,-664446,-26932,22832,54407,59157,54407,1,0,0
+tilt,101840460,101840566,1,101839629,100378,101840332,9912,44610,0,9441,2047,48716,48212,48716,1,0,0
+tilt,101845380,101845444,2,101844619,100383,101845336,9914,64088,-496371,-28740,89949,49227,54407,49227,1,0,0
+tilt,101850339,101850445,1,101849610,100388,101850325,9913,44610,0,8516,10700,49181,48716,49181,1,0,0
+tilt,101855381,101855445,2,101854599,100393,101855367,9915,59690,-336150,-32632,-13001,43004,49227,43004,1,0,0
+tilt,101860464,101860571,1,101859589,100398,101860348,9914,44610,4712,7549,9505,49633,49181,49633,1,0,0
+tilt,101865382,101865447,2,101864579,100403,101865359,9916,55292,-274889,-35100,-95067,36594,43004,36594,1,0,0
+tilt,101870466,101870572,1,101869569,100408,101870344,9915,44610,-1570,6892,25909,50159,49633,50159,1,0,0
+tilt,101875389,101875454,2,101874558,100413,101875353,9917,49637,-439822,-36092,-168289,30127,36594,30127,1,0,0
+tilt,101880350,101880456,1,101879548,100418,101880334,9916,45238,1570,6237,29524,50082,50159,50082,1,0,0
+tilt,101885387,101885452,2,101884538,100423,101885346,9918,43353,-617323,-35730,-304505,23891,30127,23891,1,0,0
+tilt,101890348,101890454,1,101889528,100428,101890328,9917,45238,-1570,5399,52254,50473,50082,50473,1,0,0
+tilt,101895385,101895450,2,101894518,100433,101895376,9919,37070,-538783,-34691,-376898,18009,23891,18009,1,0,0
+tilt,101900468,101900598,1,101899508,100438,101900352,9918,45238,31415,4683,43535,50865,50473,50865,1,0,0
+tilt,101905388,101905453,2,101904498,100443,101905371,9920,30159,-469668,-31582,-404390,12829,18009,12829,1,0,0
+tilt,101910469,101910599,1,101909488,100448,101910408,9919,45238,0,3234,53611,51064,50865,51064,1,0,0
+tilt,101915511,101915601,2,101914477,100453,101915399,9921,24504,-436681,-27747,-390444,8731,12829,8731,1,0,0
+tilt,101920485,101920615,1,101919467,100458,101920403,9920,46495,17278,1930,51137,49964,51064,49964,1,0,0
+tilt,101925417,101925482,2,101924457,100463,101925295,9922,18221,-722566,-23719,-264794,5262,8731,5262,1,0,0
+tilt,101930535,101930641,1,101929447,100468,101930396,9921,46495,1570,533,48197,49853,49964,49853,1,0,0
+tilt,101935440,101935530,2,101934437,100473,101935325,9923,13823,-347146,-20888,-180530,2372,5262,2372,1,0,0
+tilt,101940411,101940542,1,101939427,100478,101940323,9922,46495,1570,-795,26526,49738,49853,49738,1,0,0
+tilt,101945336,101945401,2,101944416,100483,101945319,9924,10053,-392699,-18447,-82598,-8,2372,-8,1,0,0
+tilt,101950419,101950549,1,101949406,100488,101950317,9923,46495,1570,-2010,7484,49647,49738,49647,1,0,0
+tilt,101955485,101955550,2,101954396,100493,101955344,9925,8168,-92676,-17281,69739,-1922,-8,-1922,1,0,0
+tilt,101960423,101960554,1,101959386,100498,101960311,9924,46495,0,-2670,-20933,49684,49647,49684,1,0,0
+tilt,101965514,101965579,2,101965420,100504,101965341,9926,5654,-64402,-17482,203927,-4132,-1922,-4132,1,0,0
+tilt,101970453,101970559,1,101969366,100508,101970338,9925,46495,0,-3169,-37198,49778,49684,49778,1,0,0
+tilt,101975350,101975440,2,101974356,100513,101975336,9927,3769,-80110,-18132,203923,-6421,-4132,-6421,1,0,0
+tilt,101980475,101980581,1,101980390,100519,101980329,9926,46495,-3141,-3124,-51347,49983,49778,49983,1,0,0
+tilt,101985351,101985442,2,101984335,100523,101985334,9928,3141,-53407,-19311,216721,-8579,-6421,-8579,1,0,0
+tilt,101990489,101990595,1,101990369,100529,101990387,9927,46495,-6283,-2863,-52363,50232,49983,50232,1,0,0
+tilt,101995397,101995462,2,101994315,100533,101995376,9929,1884,-37699,-20169,200805,-10724,-8579,-10724,1,0,0
+tilt,102000510,102000616,1,102000349,100539,102000381,9928,46495,-9424,-2313,-58613,50513,50232,50513,1,0,0
+tilt,102005439,102005503,2,102005339,100544,102005390,9930,0,-94247,-22018,162526,-13387,-10724,-13387,1,0,0
+tilt,102010508,102010637,1,102010329,100549,102010371,9929,46495,-10995,-1617,-29254,50789,50513,50789,1,0,0
+tilt,102015418,102015483,2,102015319,100554,102015352,9931,-1884,-180641,-26333,58224,-17181,-13387,-17181,1,0,0
+tilt,102020499,102020629,1,102020309,100559,102020361,9930,46495,1570,-872,-27065,51028,50789,51028,1,0,0
+tilt,102025421,102025485,2,102025299,100564,102025379,9932,-3769,-127234,-32004,-96211,-22184,-17181,-22184,1,0,0
+tilt,102030496,102030610,1,102030288,100569,102030350,9931,46495,4712,-81,-17623,51224,51028,51224,1,0,0
+tilt,102035382,102035459,2,102035279,100574,102035341,9933,-8168,-249756,-34140,-345469,-27600,-22184,-27600,1,0,0
+tilt,102040476,102040582,1,102040269,100579,102040346,9932,46495,0,563,-15749,51338,51224,51338,1,0,0
+tilt,102045372,102045461,2,102045258,100584,102045305,9934,-12566,-224623,-31111,-475468,-31634,-27600,-31634,1,0,0
+tilt,102050479,102050585,1,102050248,100589,102050336,9933,46495,-1570,817,-27413,51307,51338,51307,1,0,0
+tilt,102055410,102055475,2,102055238,100594,102055331,9935,-18221,-697433,-26565,-566113,-34674,-31634,-34674,1,0,0
+tilt,102060376,102060482,1,102060228,100599,102060334,9934,46495,0,1149,-25264,51231,51307,51231,1,0,0
+tilt,102065428,102065493,2,102065218,100604,102065360,9936,-22619,-557632,-21020,-612072,-36297,-34674,-36297,1,0,0
+tilt,102070398,102070504,1,102070207,100609,102070355,9935,46495,-3141,1446,-16803,51132,51231,51132,1,0,0
+tilt,102075492,102075564,2,102075197,100614,102075362,9937,-24504,-102101,-15308,-557811,-36119,-36297,-36119,1,0,0
+tilt,102080425,102080531,1,102080187,100619,102080380,9936,46495,-3141,1697,-13455,51019,51132,51019,1,0,0
+tilt,102085467,102085531,2,102085177,100624,102085390,9938,-26389,-70685,-10385,-456724,-35023,-36119,-35023,1,0,0
+tilt,102090428,102090534,1,102090173,100629,102090374,9937,46495,-7853,2430,-5102,51027,51019,51027,1,0,0
+tilt,102095470,102095535,2,102095157,100634,102095420,9939,-26389,6283,-2938,-359856,-32025,-35023,-32025,1,0,0
+tilt,102100432,102100538,1,102100153,100639,102100368,9938,46495,0,3586,27204,51195,51027,51195,1,0,0
+tilt,102105469,102105534,2,102105136,100644,102105379,9940,-26389,10995,2342,-298096,-30047,-32025,-30047,1,0,0
+tilt,102110423,102110528,1,102110126,100649,102110359,9939,46495,0,3393,59060,51102,51195,51102,1,0,0
+tilt,102115463,102115528,2,102115116,100654,102115376,9941,-25761,34557,4817,-211808,-28106,-30047,-28106,1,0,0
+tilt,102120427,102120533,1,102120106,100659,102120382,9940,46495,3141,2729,79504,50811,51102,50811,1,0,0
+tilt,102125473,102125538,2,102125096,100664,102125408,9942,-25761,10995,6186,-71149,-26400,-28106,-26400,1,0,0
+tilt,102130438,102130544,1,102130086,100669,102130402,9941,46495,0,1898,93215,50434,50811,50434,1,0,0
+tilt,102135364,102135429,2,102135075,100674,102135272,9943,-25761,29845,6024,90764,-25380,-26400,-25380,1,0,0
+tilt,102140447,102140553,1,102140065,100679,102140427,9942,46495,4712,995,82782,50035,50434,50035,1,0,0
+tilt,102145365,102145430,2,102145055,100684,102145300,9944,-25132,34557,4185,270910,-25156,-25380,-25156,1,0,0
+tilt,102150438,102150544,1,102150045,100689,102150417,9943,46495,0,135,72398,49664,50035,49664,1,0,0
+tilt,102155349,102155414,2,102155035,100694,102155297,9945,-25132,10995,1851,339091,-25261,-25156,-25261,1,0,0
+tilt,102160423,102160529,1,102160025,100699,102160405,9944,46495,0,-1225,60895,49200,49664,49200,1,0,0
+tilt,102165362,102165427,2,102165014,100704,102165324,9946,-24504,6283,601,373176,-25133,-25261,-25133,1,0,0
+tilt,102170431,102170537,1,102170004,100709,102170400,9945,46495,0,-2643,35347,48698,49200,48698,1,0,0
+tilt,102175345,102175409,2,102174994,100714,102175291,9947,-24504,6283,-2057,346542,-25039,-25133,-25039,1,0,0
+tilt,102180418,102180524,1,102179984,100719,102180392,9946,46495,-1570,-3009,18784,48447,48698,48447,1,0,0
+tilt,102185346,102185410,2,102184974,100724,102185285,9948,-24504,15707,-4998,267713,-25452,-25039,-25452,1,0,0
+tilt,102190431,102190537,1,102189964,100729,102190414,9947,46495,-3141,-3046,-2393,48361,48447,48361,1,0,0
+
+================ FRAME 000111 SUMMARY t=110211ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.43/1.25/0.89
+[MOTOR] Y#1 pos=-0.04444rad(-2.55deg) age=4ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=124/124 err=0/0
+================ END FRAME 000111 ================
+tilt,102195358,102195423,2,102194954,100734,102195317,9949,-24504,4712,-7040,149467,-26370,-25452,-26370,1,0,0
+tilt,102200566,102200671,1,102199943,100739,102200476,9948,46495,-1570,-2937,-25647,48350,48361,48350,1,0,0
+tilt,102205356,102205421,2,102204933,100744,102205312,9950,-24504,0,-7610,-17781,-27115,-26370,-27115,1,0,0
+tilt,102210535,102210640,1,102209923,100749,102210433,9949,46495,-7853,-2706,-23549,48372,48350,48372,1,0,0
+tilt,102215333,102215398,2,102214913,100754,102215277,9951,-24504,6283,-6789,-127459,-27302,-27115,-27302,1,0,0
+tilt,102220526,102220632,1,102219903,100759,102220427,9950,46495,0,-2332,-45994,48411,48372,48411,1,0,0
+tilt,102225565,102225630,2,102224893,100764,102225441,9952,-24504,0,-6280,-205227,-27230,-27302,-27230,1,0,0
+tilt,102230523,102230629,1,102229883,100769,102230419,9951,46495,-7853,-2779,-39661,48229,48411,48229,1,0,0
+tilt,102235562,102235627,2,102234873,100774,102235436,9953,-24504,0,-6954,-247874,-27393,-27230,-27393,1,0,0
+tilt,102240520,102240641,1,102239863,100779,102240414,9952,46495,-1570,-3238,-40530,47943,48229,47943,1,0,0
+tilt,102245441,102245506,2,102244853,100784,102245330,9954,-24504,0,-5711,-268114,-27083,-27393,-27083,1,0,0
+tilt,102250527,102250658,1,102249842,100789,102250438,9953,46495,0,-3430,-40727,47673,47943,47673,1,0,0
+tilt,102255336,102255401,2,102254832,100794,102255326,9955,-24504,0,-2538,-231898,-26153,-27083,-26153,1,0,0
+tilt,102260415,102260536,1,102259822,100799,102260326,9954,46495,-4712,-3141,-50155,47515,47673,47515,1,0,0
+tilt,102265337,102265402,2,102264812,100804,102265321,9956,-24504,0,2082,-150884,-25553,-26153,-25553,1,0,0
+tilt,102270421,102270552,1,102269802,100809,102270327,9955,46495,-12566,-2607,-51522,47447,47515,47447,1,0,0
+tilt,102275485,102275550,2,102274792,100814,102275349,9957,-24504,-1570,6865,-64561,-24042,-25553,-24042,1,0,0
+tilt,102280436,102280550,1,102279782,100819,102280316,9956,45867,-4712,-1870,-53596,48070,47447,48070,1,0,0
+tilt,102285485,102285550,2,102284771,100824,102285347,9958,-24504,3141,9088,37772,-22343,-24042,-22343,1,0,0
+tilt,102290444,102290550,1,102289761,100829,102290307,9957,46495,-32986,-1075,-54792,47571,48070,47571,1,0,0
+tilt,102295481,102295546,2,102294751,100834,102295347,9959,-23247,172787,10510,194414,-20370,-22343,-20370,1,0,0
+tilt,102300437,102300542,1,102299741,100839,102300300,9958,45867,17278,-55,-52463,48257,47571,48257,1,0,0
+tilt,102305350,102305415,2,102304731,100844,102305335,9960,-22619,37699,10461,261550,-18896,-20370,-18896,1,0,0
+tilt,102310429,102310535,1,102309720,100849,102310299,9959,45867,-78539,956,-36507,48426,48257,48426,1,0,0
+tilt,102315480,102315545,2,102314710,100854,102315366,9961,-21362,301592,8436,307402,-18166,-18896,-18166,1,0,0
+tilt,102320450,102320555,1,102319700,100859,102320317,9960,46495,-7853,2123,-33402,47999,48426,47999,1,0,0
+tilt,102325380,102325445,2,102324690,100864,102325369,9962,-20734,25132,4910,286137,-18641,-18166,-18641,1,0,0
+tilt,102330470,102330576,1,102329680,100869,102330342,9961,46495,0,3346,-22740,48118,47999,48118,1,0,0
+tilt,102335396,102335461,2,102334670,100874,102335365,9963,-20734,0,1251,175253,-19398,-18641,-19398,1,0,0
+tilt,102340352,102340457,1,102339660,100879,102340329,9962,46495,-18849,4540,-20825,48258,48118,48258,1,0,0
+tilt,102345507,102345572,2,102344650,100884,102345391,9964,-20734,0,-780,84606,-19875,-19398,-19875,1,0,0
+tilt,102350468,102350573,1,102349639,100889,102350350,9963,45867,-3141,4845,-30673,48842,48258,48842,1,0,0
+tilt,102355491,102355555,2,102354629,100894,102355389,9965,-20734,0,-1339,22741,-20168,-19875,-20168,1,0,0
+tilt,102360426,102360532,1,102359619,100899,102360312,9964,46495,-31415,5128,-25800,48244,48842,48244,1,0,0
+tilt,102365331,102365395,2,102364609,100904,102365292,9966,-20734,0,-1031,-69033,-20332,-20168,-20332,1,0,0
+tilt,102370527,102370658,1,102369599,100909,102370433,9965,45867,-3141,5370,-14505,48803,48244,48803,1,0,0
+tilt,102375324,102375388,2,102374589,100914,102375290,9967,-20734,0,-117,-133057,-20422,-20332,-20422,1,0,0
+tilt,102380526,102380656,1,102379579,100919,102380427,9966,45867,-70685,6753,-9471,49165,48803,49165,1,0,0
+tilt,102385333,102385398,2,102384569,100924,102385320,9968,-20734,0,974,-176843,-20467,-20422,-20467,1,0,0
+tilt,102390420,102390551,1,102389559,100929,102390314,9967,46495,-47123,7995,11709,49019,49165,49019,1,0,0
+tilt,102395468,102395557,2,102394548,100934,102395350,9969,-20734,0,1766,-162013,-20502,-20467,-20502,1,0,0
+tilt,102400436,102400567,1,102399538,100939,102400342,9968,45867,14137,9008,21060,50023,49019,50023,1,0,0
+tilt,102405474,102405564,2,102404528,100944,102405377,9970,-20734,0,2569,-147262,-20530,-20502,-20530,1,0,0
+tilt,102410430,102410561,1,102409518,100949,102410329,9969,46495,-9424,9125,46583,49702,50023,49702,1,0,0
+tilt,102415474,102415549,2,102414508,100954,102415345,9971,-20734,0,3826,-86455,-20458,-20530,-20458,1,0,0
+tilt,102420410,102420541,1,102419497,100959,102420348,9970,46495,6283,8574,59195,49709,49702,49709,1,0,0
+tilt,102425452,102425527,2,102424487,100964,102425311,9972,-20734,0,4605,-20474,-20172,-20458,-20172,1,0,0
+tilt,102430559,102430665,1,102430429,100970,102430406,9971,46495,-10995,8256,59444,49756,49709,49756,1,0,0
+tilt,102435437,102435511,2,102434467,100974,102435305,9973,-20734,-1570,6395,32823,-19403,-20172,-19403,1,0,0
+tilt,102440539,102440645,1,102440408,100980,102440398,9972,46495,7853,7818,57055,49845,49756,49845,1,0,0
+tilt,102445436,102445501,2,102444447,100984,102445301,9974,-20106,0,8512,126617,-18005,-19403,-18005,1,0,0
+tilt,102450543,102450649,1,102450388,100990,102450402,9973,46495,0,7282,45678,49973,49845,49973,1,0,0
+tilt,102455469,102455534,2,102455379,100995,102455298,9975,-20106,6283,10401,138251,-16444,-18005,-16444,1,0,0
+tilt,102460553,102460659,1,102460368,101000,102460409,9974,46495,1570,6573,21132,50111,49973,50111,1,0,0
+tilt,102465483,102465548,2,102465358,101005,102465322,9976,-20106,14137,11153,174399,-15167,-16444,-15167,1,0,0
+tilt,102470412,102470517,1,102469396,101009,102470398,9975,46495,-1570,5876,14781,50283,50111,50283,1,0,0
+tilt,102475301,102475390,2,102474386,101014,102475286,9977,-18849,48694,10546,195728,-14120,-15167,-14120,1,0,0
+tilt,102480544,102480674,1,102480328,101020,102480392,9976,46495,4712,5083,774,50463,50283,50463,1,0,0
+tilt,102485293,102485383,2,102484365,101024,102485280,9978,-18849,12566,8350,179791,-14136,-14120,-14136,1,0,0
+tilt,102490413,102490519,1,102490307,101030,102490384,9977,46495,0,4202,3817,50634,50463,50634,1,0,0
+tilt,102495449,102495514,2,102495297,101035,102495410,9979,-18849,0,4953,63734,-15252,-14136,-15252,1,0,0
+tilt,102500407,102500527,1,102500287,101040,102500372,9978,46495,0,3176,5698,50766,50634,50766,1,0,0
+tilt,102505440,102505529,2,102505277,101045,102505377,9980,-18849,0,1629,21240,-16458,-15252,-16458,1,0,0
+tilt,102510382,102510511,1,102510267,101050,102510365,9979,46495,0,2135,10111,50874,50766,50874,1,0,0
+tilt,102515414,102515503,2,102515257,101055,102515402,9981,-18849,0,-1527,-2222,-17253,-16458,-17253,1,0,0
+tilt,102520367,102520498,1,102520246,101060,102520324,9980,46495,0,1132,1332,50969,50874,50969,1,0,0
+tilt,102525424,102525489,2,102525236,101065,102525337,9982,-18849,0,-3380,-47933,-17769,-17253,-17769,1,0,0
+tilt,102530391,102530497,1,102530226,101070,102530363,9981,46495,0,310,574,51081,50969,51081,1,0,0
+tilt,102535429,102535494,2,102535216,101075,102535368,9983,-18849,0,-3263,-81935,-18102,-17769,-18102,1,0,0
+tilt,102540384,102540490,1,102540206,101080,102540342,9982,46495,0,-553,1886,51161,51081,51161,1,0,0
+tilt,102545423,102545487,2,102545196,101085,102545361,9984,-18849,0,-1570,-127697,-18308,-18102,-18308,1,0,0
+tilt,102550379,102550484,1,102550186,101090,102550332,9983,46495,0,-1192,-2278,51251,51161,51251,1,0,0
+tilt,102555415,102555480,2,102555175,101095,102555358,9985,-18849,0,1301,-129787,-18445,-18308,-18445,1,0,0
+tilt,102560374,102560479,1,102560166,101100,102560323,9984,46495,0,-1547,-17783,51373,51251,51373,1,0,0
+tilt,102565416,102565481,2,102565155,101105,102565356,9986,-18849,0,4698,-125522,-18135,-18445,-18135,1,0,0
+tilt,102570377,102570483,1,102570148,101110,102570314,9985,46495,0,-1611,-29330,51537,51373,51537,1,0,0
+tilt,102575429,102575494,2,102575135,101115,102575355,9987,-18849,-4712,7780,-102018,-16908,-18135,-16908,1,0,0
+tilt,102580404,102580509,1,102580128,101120,102580333,9986,47123,18849,-1412,-31304,51111,51537,51111,1,0,0
+tilt,102585443,102585508,2,102585115,101125,102585381,9988,-18849,0,10348,-29514,-15258,-16908,-15258,1,0,0
+tilt,102590409,102590515,1,102590104,101130,102590359,9987,47123,0,-817,-36487,51276,51111,51276,1,0,0
+tilt,102595440,102595505,2,102595094,101135,102595381,9989,-18221,0,11989,33356,-13424,-15258,-13424,1,0,0
+tilt,102600388,102600493,1,102600084,101140,102600316,9988,47123,3141,-264,-25771,51429,51276,51429,1,0,0
+tilt,102605419,102605484,2,102605074,101145,102605344,9990,-18221,18849,12884,133543,-11938,-13424,-11938,1,0,0
+tilt,102610374,102610480,1,102610064,101150,102610306,9989,47123,0,407,-34186,51583,51429,51583,1,0,0
+tilt,102615414,102615479,2,102615054,101155,102615372,9991,-17592,75398,12505,181478,-10879,-11938,-10879,1,0,0
+tilt,102620376,102620482,1,102620044,101160,102620330,9990,47123,25132,1411,-28850,51802,51583,51802,1,0,0
+tilt,102625420,102625485,2,102625033,101165,102625372,9992,-16964,3141,11058,179349,-10444,-10879,-10444,1,0,0
+tilt,102630382,102630488,1,102630023,101170,102630352,9991,47123,-7853,2768,-20309,52119,51802,52119,1,0,0
+tilt,102635424,102635489,2,102635013,101175,102635368,9993,-16964,0,10024,147486,-10489,-10444,-10489,1,0,0
+tilt,102640386,102640492,1,102640003,101180,102640347,9992,47123,0,3952,-12926,52420,52119,52420,1,0,0
+tilt,102645431,102645496,2,102644993,101185,102645365,9994,-16964,0,8921,113310,-10875,-10489,-10875,1,0,0
+tilt,102650397,102650502,1,102649983,101190,102650369,9993,47752,-7853,4996,-6437,52056,52420,52056,1,0,0
+tilt,102655440,102655505,2,102654972,101195,102655427,9995,-16964,0,7694,83568,-11531,-10875,-11531,1,0,0
+tilt,102660395,102660501,1,102659962,101200,102660360,9994,47752,0,5984,12509,52197,52056,52197,1,0,0
+tilt,102665414,102665479,2,102664952,101205,102665391,9996,-16964,0,6149,23708,-12462,-11531,-12462,1,0,0
+tilt,102670348,102670453,1,102669942,101210,102670318,9995,48380,-12566,6819,25122,51704,52197,51704,1,0,0
+tilt,102675481,102675546,2,102674932,101215,102675355,9997,-16964,0,4514,-28564,-13617,-12462,-13617,1,0,0
+tilt,102680548,102680654,1,102679922,101220,102680443,9996,48380,7853,7479,31382,51733,51704,51733,1,0,0
+tilt,102685346,102685411,2,102684912,101225,102685321,9998,-16964,-3141,2923,-75435,-14698,-13617,-14698,1,0,0
+tilt,102690542,102690648,1,102689901,101230,102690434,9997,48380,0,7946,35462,51777,51733,51777,1,0,0
+tilt,102695342,102695407,2,102694891,101235,102695319,9999,-16964,0,1865,-108614,-15417,-14698,-15417,1,0,0
+tilt,102700537,102700642,1,102699881,101240,102700424,9998,48380,26703,8163,42662,51829,51777,51829,1,0,0
+tilt,102705458,102705523,2,102704871,101245,102705347,10000,-16964,0,1650,-122521,-15895,-15417,-15895,1,0,0
+tilt,102710546,102710665,1,102709861,101250,102710449,9999,48380,6283,8126,40576,51885,51829,51885,1,0,0
+tilt,102715474,102715539,2,102714851,101255,102715349,10001,-16964,0,2730,-121596,-16211,-15895,-16211,1,0,0
+tilt,102720438,102720544,1,102719841,101260,102720343,10000,48380,0,7803,41461,51930,51885,51930,1,0,0
+tilt,102725362,102725427,2,102724831,101265,102725344,10002,-16964,1570,4978,-108801,-15932,-16211,-15932,1,0,0
+tilt,102730442,102730562,1,102729820,101270,102730330,10001,48380,-17278,7340,41471,51988,51930,51988,1,0,0
+tilt,102735356,102735421,2,102734810,101275,102735339,10003,-16964,1570,8091,-63017,-14722,-15932,-14722,1,0,0
+tilt,102740415,102740544,1,102739800,101280,102740325,10002,48380,6283,6559,34009,52019,51988,52019,1,0,0
+tilt,102745429,102745518,2,102744790,101285,102745304,10004,-16964,-14137,10886,-2224,-12995,-14722,-12995,1,0,0
+tilt,102750507,102750612,1,102749780,101290,102750385,10003,48380,10995,5657,34146,52046,52019,52046,1,0,0
+tilt,102755532,102755597,2,102754770,101295,102755398,10005,-16336,-1570,13296,71382,-10849,-12995,-10849,1,0,0
+tilt,102760470,102760575,1,102759760,101300,102760344,10004,48380,-3141,4694,21591,52086,52046,52086,1,0,0
+tilt,102765502,102765566,2,102764749,101305,102765374,10006,-16336,4712,14407,136414,-9088,-10849,-9088,1,0,0
+tilt,102770455,102770561,1,102769739,101310,102770348,10005,48380,26703,3676,10868,52136,52086,52136,1,0,0
+tilt,102775384,102775449,2,102774729,101315,102775365,10007,-16336,18849,13765,199231,-8152,-9088,-8152,1,0,0
+tilt,102780475,102780581,1,102779719,101320,102780360,10006,48380,4712,2640,-4048,52194,52136,52194,1,0,0
+tilt,102785405,102785470,2,102784709,101325,102785388,10008,-15707,124092,11548,208976,-8054,-8152,-8054,1,0,0
+tilt,102790374,102790480,1,102789699,101330,102790355,10007,49008,21991,1763,-9540,51669,52194,51669,1,0,0
+tilt,102795421,102795486,2,102794689,101335,102795388,10009,-15707,26703,9043,121628,-8795,-8054,-8795,1,0,0
+tilt,102800502,102800608,1,102799679,101340,102800375,10008,49008,-4712,980,-10354,51697,51669,51697,1,0,0
+tilt,102805422,102805487,2,102804668,101345,102805388,10010,-15707,4712,6495,102435,-10132,-8795,-10132,1,0,0
+tilt,102810503,102810609,1,102809658,101350,102810370,10009,49008,3141,397,-10548,51783,51697,51783,1,0,0
+tilt,102815421,102815486,2,102814648,101355,102815386,10011,-15707,0,4071,64106,-11818,-10132,-11818,1,0,0
+tilt,102820481,102820587,1,102819638,101360,102820361,10010,49008,0,-19,-15726,51919,51783,51919,1,0,0
+tilt,102825374,102825439,2,102824628,101365,102825354,10012,-15707,0,2977,2298,-13111,-11818,-13111,1,0,0
+tilt,102830543,102830672,1,102829618,101370,102830421,10011,49008,0,-243,-19469,52102,51919,52102,1,0,0
+tilt,102835321,102835385,2,102834607,101375,102835284,10013,-15707,-4712,2637,-48771,-13957,-13111,-13957,1,0,0
+tilt,102840525,102840655,1,102839597,101380,102840414,10012,49008,0,-266,-31360,52327,52102,52327,1,0,0
+tilt,102845331,102845396,2,102844587,101385,102845316,10014,-15707,-3141,3144,-87082,-14512,-13957,-14512,1,0,0
+tilt,102850537,102850667,1,102849577,101390,102850439,10013,49008,1570,-138,-33422,52573,52327,52573,1,0,0
+tilt,102855461,102855525,2,102854567,101395,102855347,10015,-16336,-1570,4262,-109435,-14829,-14512,-14829,1,0,0
+tilt,102860421,102860526,1,102859557,101400,102860332,10014,49008,1570,16,-20300,52801,52573,52801,1,0,0
+tilt,102865453,102865518,2,102864547,101405,102865347,10016,-16336,-4712,5635,-139219,-14570,-14829,-14570,1,0,0
+tilt,102870412,102870518,1,102869537,101410,102870320,10015,49008,4712,366,-11798,53038,52801,53038,1,0,0
+tilt,102875451,102875515,2,102874527,101415,102875343,10017,-16336,0,7096,-105100,-13922,-14570,-13922,1,0,0
+tilt,102880412,102880543,1,102879516,101420,102880316,10016,49008,1570,752,-5251,53258,53038,53258,1,0,0
+tilt,102885453,102885542,2,102884506,101425,102885341,10018,-16336,-6283,8185,-76319,-13136,-13922,-13136,1,0,0
+tilt,102890412,102890542,1,102889496,101430,102890306,10017,49008,4712,1233,2355,53470,53258,53470,1,0,0
+tilt,102895430,102895519,2,102894486,101435,102895304,10019,-16336,-9424,9474,-14477,-12204,-13136,-12204,1,0,0
+tilt,102900518,102900624,1,102899475,101440,102900396,10018,49637,36128,1741,-11731,53041,53470,53041,1,0,0
+tilt,102905284,102905349,2,102904465,101445,102905269,10020,-16336,0,10788,44144,-11174,-12204,-11174,1,0,0
+tilt,102910499,102910605,1,102909455,101450,102910385,10019,49637,-6283,2321,8719,53135,53041,53135,1,0,0
+tilt,102915571,102915636,2,102915443,101456,102915401,10021,-15707,-6283,12030,77176,-9839,-11174,-9839,1,0,0
+tilt,102920541,102920647,1,102920433,101461,102920376,10020,49637,0,3182,11850,53303,53135,53303,1,0,0
+tilt,102925435,102925511,2,102924425,101465,102925296,10022,-15707,-6283,12704,113400,-8771,-9839,-8771,1,0,0
+tilt,102930546,102930652,1,102930413,101471,102930399,10021,49637,3141,3905,3309,53477,53303,53477,1,0,0
+tilt,102935437,102935502,2,102934405,101475,102935294,10023,-15707,-108384,12949,132500,-7975,-8771,-7975,1,0,0
+tilt,102940533,102940639,1,102940392,101481,102940405,10022,50265,18849,4628,-2125,53044,53477,53044,1,0,0
+tilt,102945426,102945491,2,102944384,101485,102945289,10024,-15079,-95818,12467,130492,-7394,-7975,-7394,1,0,0
+tilt,102950522,102950627,1,102950372,101491,102950390,10023,50265,-9424,5328,-5479,53156,53044,53156,1,0,0
+tilt,102955413,102955478,2,102954364,101495,102955394,10025,-15079,-32986,11234,93109,-7405,-7394,-7405,1,0,0
+tilt,102960511,102960640,1,102960352,101501,102960380,10024,50265,-18849,5977,5043,53300,53156,53300,1,0,0
+tilt,102965398,102965463,2,102964344,101505,102965359,10026,-15079,10995,9250,47301,-8058,-7405,-8058,1,0,0
+tilt,102970494,102970625,1,102970332,101511,102970328,10025,50265,-14137,6415,13290,53443,53300,53443,1,0,0
+tilt,102975377,102975442,2,102974323,101515,102975353,10027,-15079,7853,6587,25699,-9373,-8058,-9373,1,0,0
+tilt,102980465,102980595,1,102980311,101521,102980329,10026,50265,-6283,6596,23745,53563,53443,53563,1,0,0
+tilt,102985347,102985412,2,102984303,101525,102985330,10028,-15079,-4712,4091,-2047,-11071,-9373,-11071,1,0,0
+tilt,102990453,102990566,1,102990291,101531,102990410,10027,50265,-3141,6442,39827,53632,53563,53632,1,0,0
+tilt,102995479,102995544,2,102995281,101536,102995299,10029,-15079,-10995,2049,-47846,-12402,-11071,-12402,1,0,0
+tilt,103000408,103000521,1,103000271,101541,103000369,10028,50265,0,6105,50091,53675,53632,53675,1,0,0
+tilt,103005450,103005514,2,103005261,101546,103005381,10030,-15079,-23561,1513,-76754,-13267,-12402,-13267,1,0,0
+tilt,103010408,103010514,1,103010251,101551,103010367,10029,50265,0,5611,42397,53706,53675,53706,1,0,0
+tilt,103015450,103015515,2,103015241,101556,103015382,10031,-15707,-12566,2363,-87368,-14052,-13267,-14052,1,0,0
+tilt,103020410,103020516,1,103020230,101561,103020350,10030,50265,0,4949,38121,53722,53706,53722,1,0,0
+tilt,103025445,103025510,2,103025220,101566,103025382,10032,-15707,-10995,4344,-98046,-14286,-14052,-14286,1,0,0
+tilt,103030398,103030504,1,103030210,101571,103030340,10031,50265,0,4251,29834,53749,53722,53749,1,0,0
+tilt,103035442,103035507,2,103035203,101576,103035378,10033,-15707,-3141,6852,-91663,-13609,-14286,-13609,1,0,0
+tilt,103040406,103040512,1,103040190,101581,103040365,10032,50265,-1570,3573,21324,53803,53749,53803,1,0,0
+tilt,103045458,103045523,2,103045184,101586,103045380,10034,-15707,-7853,9258,-72402,-12360,-13609,-12360,1,0,0
+tilt,103050431,103050537,1,103050169,101591,103050387,10033,50265,0,2867,9672,53871,53803,53871,1,0,0
+tilt,103055468,103055533,2,103055159,101596,103055376,10035,-15707,-36128,11200,-18021,-10899,-12360,-10899,1,0,0
+tilt,103060413,103060519,1,103060149,101601,103060346,10034,50265,0,2072,343,53923,53871,53923,1,0,0
+tilt,103065435,103065500,2,103065139,101606,103065370,10036,-15707,-94247,12351,16157,-9556,-10899,-9556,1,0,0
+tilt,103070375,103070481,1,103070129,101611,103070334,10035,50265,4712,1393,-5111,53993,53923,53993,1,0,0
+tilt,103075436,103075508,2,103075119,101616,103075303,10037,-15707,-174358,12615,57666,-8584,-9556,-8584,1,0,0
+tilt,103080387,103080493,1,103080108,101621,103080326,10036,50265,4712,836,-7072,54089,53993,54089,1,0,0
+tilt,103085429,103085494,2,103085100,101626,103085367,10038,-15079,-20420,11879,102457,-7987,-8584,-7987,1,0,0
+tilt,103090391,103090497,1,103090088,101631,103090352,10037,50893,6283,243,-12434,53545,54089,53545,1,0,0
+tilt,103095425,103095490,2,103095078,101636,103095365,10039,-14451,-4712,11177,120612,-7620,-7987,-7620,1,0,0
+tilt,103100388,103100493,1,103100068,101641,103100345,10038,50893,0,-208,-7778,53535,53545,53535,1,0,0
+tilt,103105440,103105505,2,103105058,101646,103105398,10040,-14451,-1570,10120,100422,-7720,-7620,-7720,1,0,0
+tilt,103110414,103110520,1,103110047,101651,103110372,10039,50893,0,-565,-8905,53542,53535,53542,1,0,0
+tilt,103115348,103115413,2,103115037,101656,103115293,10041,-14451,-3141,9006,88728,-8152,-7720,-8152,1,0,0
+tilt,103120443,103120548,1,103120027,101661,103120396,10040,50893,0,-635,-24780,53616,53542,53616,1,0,0
+tilt,103125368,103125433,2,103125017,101666,103125328,10042,-14451,3141,7967,52505,-8778,-8152,-8778,1,0,0
+tilt,103130432,103130537,1,103130007,101671,103130386,10041,50893,-3141,-490,-24618,53751,53616,53751,1,0,0
+tilt,103135334,103135399,2,103134997,101676,103135291,10043,-14451,0,7048,-732,-9481,-8778,-9481,1,0,0
+tilt,103140390,103140495,1,103139987,101681,103140345,10042,50893,0,-104,-33255,53948,53751,53948,1,0,0
+tilt,103145404,103145469,2,103144977,101686,103145356,10044,-15079,3141,6216,-42323,-10429,-9481,-10429,1,0,0
+tilt,103150344,103150450,1,103149967,101691,103150302,10043,50893,0,433,-42748,54181,53948,54181,1,0,0
+tilt,103155387,103155451,2,103154957,101696,103155320,10045,-15079,-28274,5456,-81676,-11295,-10429,-11295,1,0,0
+tilt,103160348,103160454,1,103159946,101701,103160330,10044,50893,0,1063,-34241,54428,54181,54428,1,0,0
+tilt,103165541,103165606,2,103164936,101706,103165418,10046,-15079,-7853,5210,-90167,-11960,-11295,-11960,1,0,0
+tilt,103170513,103170618,1,103169926,101711,103170388,10045,50893,3141,1709,-12764,54664,54428,54664,1,0,0
+tilt,103175564,103175629,2,103174916,101716,103175448,10047,-15079,-40840,5404,-105085,-12327,-11960,-12327,1,0,0
+tilt,103180534,103180640,1,103179906,101721,103180476,10046,50893,0,2307,8530,54868,54664,54868,1,0,0
+tilt,103185345,103185410,2,103184896,101726,103185312,10048,-15079,0,6476,-87018,-12222,-12327,-12222,1,0,0
+
+================ FRAME 000112 SUMMARY t=111211ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.42/1.27/0.90
+[MOTOR] Y#1 pos=-0.04444rad(-2.55deg) age=4ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=125/125 err=0/0
+================ END FRAME 000112 ================
+tilt,103190549,103190678,1,103189885,101731,103190465,10047,50893,0,2735,20404,55011,54868,55011,1,0,0
+tilt,103195470,103195534,2,103194875,101736,103195344,10049,-15707,-26703,8047,-68862,-11838,-12222,-11838,1,0,0
+tilt,103200546,103200676,1,103199865,101741,103200458,10048,50893,4712,3146,28990,55125,55011,55125,1,0,0
+tilt,103205447,103205512,2,103204855,101746,103205336,10050,-15707,-78539,9965,-41123,-10957,-11838,-10957,1,0,0
+tilt,103210501,103210631,1,103209845,101751,103210448,10049,50893,0,3595,24595,55240,55125,55240,1,0,0
+tilt,103215540,103215605,2,103214835,101756,103215406,10051,-15707,-117809,11855,-1740,-9744,-10957,-9744,1,0,0
+tilt,103220449,103220578,1,103219825,101761,103220340,10050,50893,0,4095,12768,55376,55240,55376,1,0,0
+tilt,103225500,103225564,2,103224815,101766,103225365,10052,-14451,-21991,13079,63244,-8142,-9744,-8142,1,0,0
+tilt,103230430,103230545,1,103229804,101771,103230299,10051,51522,18849,4488,6331,54883,55376,54883,1,0,0
+tilt,103235481,103235546,2,103234794,101776,103235336,10053,-14451,6283,13637,131456,-6908,-8142,-6908,1,0,0
+tilt,103240445,103240551,1,103239784,101781,103240321,10052,51522,-3141,4969,6290,54946,54883,54946,1,0,0
+tilt,103245363,103245435,2,103244774,101786,103245334,10054,-14451,6283,13118,129330,-6261,-6908,-6261,1,0,0
+tilt,103250452,103250558,1,103249764,101791,103250327,10053,50893,0,5226,12481,55623,54946,55623,1,0,0
+tilt,103255371,103255436,2,103254753,101796,103255359,10055,-14451,0,11540,87687,-6337,-6261,-6337,1,0,0
+tilt,103260323,103260428,1,103259743,101801,103260306,10054,51522,3141,5330,17717,55143,55623,55143,1,0,0
+tilt,103265358,103265422,2,103264733,101806,103265329,10056,-14451,0,9645,96186,-7021,-6337,-7021,1,0,0
+tilt,103270311,103270416,1,103269723,101811,103270294,10055,51522,1570,5181,23096,55142,55143,55142,1,0,0
+tilt,103275344,103275409,2,103274713,101816,103275321,10057,-14451,1570,7556,60933,-8162,-7021,-8162,1,0,0
+tilt,103280540,103280645,1,103279703,101821,103280417,10056,51522,0,4948,31498,55136,55142,55136,1,0,0
+tilt,103285321,103285385,2,103284693,101826,103285288,10058,-14451,0,5624,27783,-9554,-8162,-9554,1,0,0
+tilt,103290490,103290595,1,103289683,101831,103290376,10057,51522,1570,4611,23515,55133,55136,55133,1,0,0
+tilt,103295388,103295453,2,103294673,101836,103295351,10059,-14451,0,4374,1212,-10898,-9554,-10898,1,0,0
+tilt,103300453,103300558,1,103299662,101841,103300361,10058,51522,0,4134,20339,55126,55133,55126,1,0,0
+tilt,103305358,103305423,2,103304652,101846,103305345,10060,-14451,0,3988,-40374,-11901,-10898,-11901,1,0,0
+tilt,103310432,103310538,1,103309642,101851,103310351,10059,51522,0,3631,15706,55133,55126,55133,1,0,0
+tilt,103315360,103315425,2,103314632,101856,103315347,10061,-14451,-1570,4270,-77723,-12465,-11901,-12465,1,0,0
+tilt,103320449,103320555,1,103319622,101861,103320342,10060,51522,0,3139,14869,55165,55133,55165,1,0,0
+tilt,103325490,103325554,2,103324612,101866,103325374,10062,-14451,0,5156,-95837,-12540,-12465,-12540,1,0,0
+tilt,103330451,103330557,1,103329602,101871,103330334,10061,51522,0,2637,7547,55213,55165,55213,1,0,0
+tilt,103335492,103335556,2,103334591,101876,103335373,10063,-14451,-1570,6368,-103172,-12184,-12540,-12184,1,0,0
+tilt,103340453,103340559,1,103339582,101881,103340356,10062,51522,0,2056,7493,55251,55213,55251,1,0,0
+tilt,103345493,103345558,2,103344571,101886,103345367,10064,-14451,-4712,7641,-78687,-11529,-12184,-11529,1,0,0
+tilt,103350455,103350577,1,103349561,101891,103350349,10063,51522,0,1520,4476,55294,55251,55294,1,0,0
+tilt,103355483,103355562,2,103354551,101896,103355363,10065,-14451,-6283,8663,-46657,-10764,-11529,-10764,1,0,0
+tilt,103360443,103360574,1,103359541,101901,103360340,10064,51522,1570,858,2320,55302,55294,55302,1,0,0
+tilt,103365473,103365563,2,103364530,101906,103365360,10066,-14451,-3141,9836,211,-9878,-10764,-9878,1,0,0
+tilt,103370423,103370553,1,103369520,101911,103370333,10065,51522,0,224,7861,55292,55302,55292,1,0,0
+tilt,103375451,103375540,2,103374510,101916,103375327,10067,-14451,-3141,10788,52436,-8989,-9878,-8989,1,0,0
+tilt,103380540,103380646,1,103379500,101921,103380426,10066,51522,0,-87,11127,55339,55292,55339,1,0,0
+tilt,103385435,103385525,2,103384490,101926,103385321,10068,-14451,-4712,11392,59927,-8196,-8989,-8196,1,0,0
+tilt,103390525,103390631,1,103389480,101931,103390383,10067,51522,1570,-440,785,55380,55339,55380,1,0,0
+tilt,103395304,103395369,2,103394470,101936,103395285,10069,-14451,-4712,11936,81216,-7499,-8196,-7499,1,0,0
+tilt,103400555,103400661,1,103400457,101942,103400411,10068,51522,3141,-571,-18354,55448,55380,55448,1,0,0
+tilt,103405430,103405521,2,103404449,101946,103405318,10070,-14451,0,11788,116443,-7086,-7499,-7086,1,0,0
+tilt,103410564,103410670,1,103410437,101952,103410403,10069,51522,0,-238,-28957,55615,55448,55615,1,0,0
+tilt,103415456,103415521,2,103414429,101956,103415314,10071,-14451,0,11384,64244,-6931,-7086,-6931,1,0,0
+tilt,103420553,103420658,1,103420417,101962,103420395,10070,51522,0,95,-39732,55792,55615,55792,1,0,0
+tilt,103425444,103425509,2,103424409,101966,103425309,10072,-14451,0,10488,47260,-7120,-6931,-7120,1,0,0
+tilt,103430560,103430690,1,103430397,101972,103430428,10071,51522,0,551,-29046,55974,55792,55974,1,0,0
+tilt,103435474,103435539,2,103435386,101977,103435308,10073,-14451,0,8582,31240,-7878,-7120,-7878,1,0,0
+tilt,103440543,103440673,1,103440376,101982,103440390,10072,52150,-14137,1058,-21624,55525,55974,55525,1,0,0
+tilt,103445289,103445354,2,103444368,101986,103445272,10074,-14451,0,7122,21644,-8853,-7878,-8853,1,0,0
+tilt,103450540,103450654,1,103450356,101992,103450374,10073,51522,6283,1462,-1078,56177,55525,56177,1,0,0
+tilt,103455403,103455468,2,103454348,101996,103455377,10075,-14451,0,5455,-19918,-10067,-8853,-10067,1,0,0
+tilt,103460512,103460618,1,103460336,102002,103460321,10074,52150,-39269,1837,2982,55659,56177,55659,1,0,0
+tilt,103465368,103465447,2,103464328,102006,103465343,10076,-14451,0,4445,-36927,-11195,-10067,-11195,1,0,0
+tilt,103470492,103470597,1,103470316,102012,103470313,10075,52150,12566,2026,24295,55607,55659,55607,1,0,0
+tilt,103475368,103475457,2,103474307,102016,103475337,10077,-14451,0,4350,-65742,-11971,-11195,-11971,1,0,0
+tilt,103480499,103480605,1,103480296,102022,103480334,10076,52150,-10995,2232,25445,55551,55607,55551,1,0,0
+tilt,103485421,103485485,2,103485285,102027,103485358,10078,-14451,-4712,5260,-73172,-12184,-11971,-12184,1,0,0
+tilt,103490355,103490461,1,103489277,102031,103490329,10077,52150,-10995,2508,14565,55527,55551,55527,1,0,0
+tilt,103495430,103495495,2,103495265,102037,103495357,10079,-14451,-3141,6805,-75266,-11809,-12184,-11809,1,0,0
+tilt,103500401,103500507,1,103500261,102042,103500352,10078,52150,-14137,2814,4057,55542,55527,55542,1,0,0
+tilt,103505454,103505519,2,103505245,102047,103505390,10080,-14451,-3141,8614,-59292,-10961,-11809,-10961,1,0,0
+tilt,103510429,103510535,1,103510241,102052,103510380,10079,52150,0,3155,727,55594,55542,55594,1,0,0
+tilt,103515465,103515530,2,103515224,102057,103515445,10081,-14451,-4712,10524,-50822,-9762,-10961,-9762,1,0,0
+tilt,103520421,103520526,1,103520214,102062,103520367,10080,52150,-3141,3380,-289,55648,55594,55648,1,0,0
+tilt,103525440,103525504,2,103525204,102067,103525408,10082,-14451,-3141,11857,9905,-8541,-9762,-8541,1,0,0
+tilt,103530373,103530479,1,103530194,102072,103530326,10081,52150,-3141,3634,646,55724,55648,55724,1,0,0
+tilt,103535394,103535459,2,103535185,102077,103535308,10083,-14451,-4712,12594,29042,-7489,-8541,-7489,1,0,0
+tilt,103540449,103540554,1,103540173,102082,103540385,10082,52150,3141,3745,3854,55789,55724,55789,1,0,0
+tilt,103545361,103545426,2,103545163,102087,103545334,10084,-14451,0,12710,67399,-6760,-7489,-6760,1,0,0
+tilt,103550434,103550539,1,103550153,102092,103550377,10083,52150,-7853,3662,16572,55815,55789,55815,1,0,0
+tilt,103555470,103555535,2,103555143,102097,103555431,10085,-14451,0,11938,85460,-6535,-6760,-6535,1,0,0
+tilt,103560438,103560544,1,103560133,102102,103560403,10084,52150,10995,3404,20766,55801,55815,55801,1,0,0
+tilt,103565372,103565437,2,103565123,102107,103565293,10086,-14451,0,10907,87518,-6729,-6535,-6729,1,0,0
+tilt,103570466,103570572,1,103570113,102112,103570426,10085,52150,9424,3066,17584,55767,55801,55767,1,0,0
+tilt,103575398,103575463,2,103575102,102117,103575359,10087,-14451,0,9575,86413,-7304,-6729,-7304,1,0,0
+tilt,103580369,103580475,1,103580092,102122,103580317,10086,52150,-12566,2668,12160,55725,55767,55725,1,0,0
+tilt,103585413,103585478,2,103585083,102127,103585355,10088,-14451,0,8290,58757,-8107,-7304,-8107,1,0,0
+tilt,103590366,103590472,1,103590072,102132,103590346,10087,52150,-10995,2336,9822,55708,55725,55708,1,0,0
+tilt,103595389,103595454,2,103595062,102137,103595351,10089,-14451,-3141,7287,26747,-8963,-8107,-8963,1,0,0
+tilt,103600449,103600555,1,103600052,102142,103600402,10088,52150,7853,2054,2382,55720,55708,55720,1,0,0
+tilt,103605353,103605417,2,103605042,102147,103605315,10090,-14451,-1570,6476,-6253,-9793,-8963,-9793,1,0,0
+tilt,103610413,103610518,1,103610032,102152,103610394,10089,52150,0,1823,-6116,55758,55720,55758,1,0,0
+tilt,103615433,103615498,2,103615022,102157,103615376,10091,-14451,0,5940,-42505,-10519,-9793,-10519,1,0,0
+tilt,103620373,103620478,1,103620012,102162,103620349,10090,52150,-6283,1610,-12754,55809,55758,55809,1,0,0
+tilt,103625423,103625488,2,103625001,102167,103625372,10092,-14451,0,5718,-70204,-11063,-10519,-11063,1,0,0
+tilt,103630396,103630501,1,103629991,102172,103630371,10091,52150,4712,1394,-6141,55859,55809,55859,1,0,0
+tilt,103635450,103635515,2,103634981,102177,103635433,10093,-14451,0,5882,-90417,-11366,-11063,-11366,1,0,0
+tilt,103640420,103640525,1,103639971,102182,103640399,10092,52150,-4712,1107,6699,55884,55859,55884,1,0,0
+tilt,103645352,103645417,2,103644961,102187,103645298,10094,-14451,-1570,6438,-79779,-11385,-11366,-11385,1,0,0
+tilt,103650554,103650660,1,103649951,102192,103650460,10093,52150,0,812,3514,55890,55884,55890,1,0,0
+tilt,103655356,103655421,2,103654940,102197,103655294,10095,-14451,0,7482,-70121,-11052,-11385,-11052,1,0,0
+tilt,103660554,103660660,1,103659930,102202,103660450,10094,52150,9424,564,5955,55892,55890,55892,1,0,0
+tilt,103665345,103665409,2,103664920,102207,103665289,10096,-14451,-3141,8687,-43456,-10439,-11052,-10439,1,0,0
+tilt,103670522,103670643,1,103669910,102212,103670408,10095,52150,-4712,328,5930,55885,55892,55885,1,0,0
+tilt,103675541,103675621,2,103674900,102217,103675420,10097,-14451,-3141,10161,-15734,-9536,-10439,-9536,1,0,0
+tilt,103680353,103680458,1,103679890,102222,103680334,10096,52150,3141,176,-1355,55884,55885,55884,1,0,0
+tilt,103685365,103685429,2,103684879,102227,103685348,10098,-14451,-4712,11628,16270,-8479,-9536,-8479,1,0,0
+tilt,103690572,103690678,1,103689869,102232,103690430,10097,52150,0,183,-6372,55911,55884,55911,1,0,0
+tilt,103695472,103695561,2,103694859,102237,103695344,10099,-14451,-1570,12339,71664,-7537,-8479,-7537,1,0,0
+tilt,103700571,103700677,1,103699849,102242,103700449,10098,52150,-6283,446,-18301,55999,55911,55999,1,0,0
+tilt,103705357,103705422,2,103704839,102247,103705342,10100,-14451,-1570,12511,82426,-6867,-7537,-6867,1,0,0
+tilt,103710461,103710567,1,103709829,102252,103710344,10099,52778,6283,737,-23584,55479,55999,55479,1,0,0
+tilt,103715503,103715568,2,103714819,102257,103715369,10101,-14451,-4712,12185,87727,-6523,-6867,-6523,1,0,0
+tilt,103720464,103720569,1,103719809,102262,103720334,10100,52150,3141,1107,-26602,56118,55479,56118,1,0,0
+tilt,103725384,103725449,2,103724798,102267,103725364,10102,-14451,0,11358,61067,-6563,-6523,-6563,1,0,0
+tilt,103730466,103730572,1,103729788,102272,103730327,10101,52778,-7853,1501,-15275,55623,56118,55623,1,0,0
+tilt,103735388,103735453,2,103734778,102277,103735364,10103,-14451,0,9835,67559,-7100,-6563,-7100,1,0,0
+tilt,103740335,103740441,1,103739768,102282,103740319,10102,52150,1570,1803,-234,56251,55623,56251,1,0,0
+tilt,103745356,103745421,2,103744758,102287,103745324,10104,-14451,0,8241,37684,-7977,-7100,-7977,1,0,0
+tilt,103750536,103750642,1,103749747,102292,103750408,10103,52778,-6283,2039,9114,55715,56251,55715,1,0,0
+tilt,103755326,103755391,2,103754737,102297,103755287,10105,-14451,-3141,6829,23793,-9028,-7977,-9028,1,0,0
+tilt,103760515,103760620,1,103759727,102302,103760403,10104,52778,3141,2182,12686,55673,55715,55673,1,0,0
+tilt,103765310,103765375,2,103764717,102307,103765284,10106,-14451,0,5826,-23025,-10048,-9028,-10048,1,0,0
+tilt,103770382,103770487,1,103769707,102312,103770363,10105,52778,0,2392,13626,55652,55673,55652,1,0,0
+tilt,103775414,103775479,2,103774697,102317,103775376,10107,-14451,0,5543,-48655,-10821,-10048,-10821,1,0,0
+tilt,103780373,103780478,1,103779687,102322,103780357,10106,52778,0,2569,13523,55648,55652,55648,1,0,0
+tilt,103785413,103785478,2,103784677,102327,103785375,10108,-14451,-4712,5821,-60430,-11233,-10821,-11233,1,0,0
+tilt,103790496,103790602,1,103789666,102332,103790379,10107,52778,1570,2766,7268,55671,55648,55671,1,0,0
+tilt,103795536,103795601,2,103794656,102337,103795439,10109,-14451,0,6623,-73273,-11237,-11233,-11237,1,0,0
+tilt,103800499,103800604,1,103799646,102342,103800374,10108,52778,1570,2968,4921,55723,55671,55723,1,0,0
+tilt,103805419,103805484,2,103804636,102347,103805405,10110,-14451,0,7661,-67939,-10898,-11237,-10898,1,0,0
+tilt,103810501,103810606,1,103809626,102352,103810400,10109,52778,0,2992,2642,55754,55723,55754,1,0,0
+tilt,103815421,103815485,2,103814616,102357,103815301,10111,-14451,-3141,8779,-51934,-10302,-10898,-10302,1,0,0
+tilt,103820499,103820619,1,103819606,102362,103820391,10110,52778,1570,2885,10078,55760,55754,55760,1,0,0
+tilt,103825410,103825475,2,103824595,102367,103825329,10112,-14451,-6283,9641,-24299,-9627,-10302,-9627,1,0,0
+tilt,103830481,103830602,1,103829585,102372,103830381,10111,52778,0,2736,11214,55760,55760,55760,1,0,0
+tilt,103835511,103835591,2,103834575,102377,103835394,10113,-14451,-3141,10513,-4050,-8887,-9627,-8887,1,0,0
+tilt,103840460,103840581,1,103839565,102382,103840371,10112,52778,0,2504,27211,55749,55760,55749,1,0,0
+tilt,103845483,103845548,2,103844555,102387,103845358,10114,-14451,-3141,11186,34349,-8189,-8887,-8189,1,0,0
+tilt,103850423,103850529,1,103849545,102392,103850332,10113,52778,3141,2226,12190,55734,55749,55734,1,0,0
+tilt,103855339,103855404,2,103854535,102397,103855322,10115,-14451,-3141,11414,52418,-7658,-8189,-7658,1,0,0
+tilt,103860405,103860511,1,103859524,102402,103860289,10114,52778,0,2005,4857,55740,55734,55740,1,0,0
+tilt,103865444,103865509,2,103864514,102407,103865320,10116,-14451,-1570,11378,75801,-7316,-7658,-7316,1,0,0
+tilt,103870549,103870654,1,103869504,102412,103870413,10115,52778,0,1780,1532,55757,55740,55757,1,0,0
+tilt,103875325,103875390,2,103874494,102417,103875316,10117,-14451,-1570,10947,74798,-7234,-7316,-7234,1,0,0
+tilt,103880406,103880536,1,103879484,102422,103880307,10116,52778,0,1609,-2669,55795,55757,55795,1,0,0
+tilt,103885451,103885541,2,103884474,102427,103885341,10118,-14451,0,10342,52348,-7374,-7234,-7374,1,0,0
+tilt,103890421,103890551,1,103889464,102432,103890331,10117,52778,0,1446,-7002,55842,55795,55842,1,0,0
+tilt,103895487,103895552,2,103894454,102437,103895340,10119,-14451,0,9325,52357,-7807,-7374,-7807,1,0,0
+tilt,103900417,103900547,1,103899443,102442,103900322,10118,52778,0,1329,-13376,55899,55842,55899,1,0,0
+tilt,103905471,103905536,2,103904433,102447,103905336,10120,-14451,0,7967,27852,-8538,-7807,-8538,1,0,0
+tilt,103910562,103910692,1,103910421,102453,103910415,10119,52778,0,1185,-7147,55949,55899,55949,1,0,0
+tilt,103915440,103915505,2,103914413,102457,103915301,10121,-14451,0,6712,-8335,-9430,-8538,-9430,1,0,0
+tilt,103920525,103920654,1,103920401,102463,103920372,10120,52778,-6283,1082,247,56000,55949,56000,1,0,0
+tilt,103925377,103925467,2,103924393,102467,103925362,10122,-14451,0,5798,-14719,-10326,-9430,-10326,1,0,0
+tilt,103930491,103930620,1,103930381,102473,103930331,10121,52778,1570,898,4667,56023,56000,56023,1,0,0
+tilt,103935543,103935608,2,103935371,102478,103935358,10123,-14451,0,5376,-52027,-11063,-10326,-11063,1,0,0
+tilt,103940488,103940601,1,103940360,102483,103940322,10122,52778,0,770,7917,56043,56023,56043,1,0,0
+tilt,103945533,103945598,2,103945350,102488,103945363,10124,-14451,0,5591,-62593,-11470,-11063,-11470,1,0,0
+tilt,103950499,103950605,1,103950340,102493,103950312,10123,52778,0,625,3961,56050,56043,56050,1,0,0
+tilt,103955381,103955471,2,103954332,102497,103955360,10125,-14451,0,6454,-65821,-11454,-11470,-11454,1,0,0
+tilt,103960521,103960626,1,103960319,102503,103960337,10124,52778,0,570,-3631,56066,56050,56066,1,0,0
+tilt,103965454,103965519,2,103965309,102508,103965386,10126,-14451,0,7982,-71083,-10929,-11454,-10929,1,0,0
+tilt,103970424,103970530,1,103970299,102513,103970371,10125,52778,0,577,-2566,56093,56066,56093,1,0,0
+tilt,103975458,103975523,2,103975296,102518,103975378,10127,-14451,-1570,9514,-41218,-10081,-10929,-10081,1,0,0
+tilt,103980398,103980504,1,103980279,102523,103980354,10126,52778,0,643,-1235,56128,56093,56128,1,0,0
+tilt,103985419,103985483,2,103985269,102528,103985340,10128,-14451,-1570,11045,-23075,-9015,-10081,-9015,1,0,0
+tilt,103990359,103990464,1,103990259,102533,103990312,10127,52778,0,742,-4350,56166,56128,56166,1,0,0
+tilt,103995381,103995445,2,103995249,102538,103995303,10129,-14451,-7853,12131,14215,-7954,-9015,-7954,1,0,0
+tilt,104000443,104000549,1,104000238,102543,104000373,10128,52778,0,863,-6478,56202,56166,56202,1,0,0
+tilt,104005360,104005425,2,104005228,102548,104005294,10130,-14451,-4712,12571,45137,-7109,-7954,-7109,1,0,0
+tilt,104010422,104010527,1,104010218,102553,104010367,10129,52778,0,1010,-3246,56237,56202,56237,1,0,0
+tilt,104015465,104015530,2,104015208,102558,104015395,10131,-14451,-4712,12597,48321,-6532,-7109,-6532,1,0,0
+tilt,104020425,104020530,1,104020198,102563,104020357,10130,52778,1570,1116,999,56255,56237,56255,1,0,0
+tilt,104025357,104025422,2,104025188,102568,104025315,10132,-14451,-3141,11815,68549,-6421,-6532,-6421,1,0,0
+tilt,104030451,104030557,1,104030178,102573,104030385,10131,52778,-3141,1272,-4305,56275,56255,56275,1,0,0
+tilt,104035384,104035449,2,104035167,102578,104035318,10133,-14451,0,10781,69609,-6691,-6421,-6691,1,0,0
+tilt,104040474,104040580,1,104040157,102583,104040445,10132,52778,0,1382,2994,56283,56275,56283,1,0,0
+tilt,104045398,104045463,2,104045147,102588,104045346,10134,-14451,0,9566,61032,-7273,-6691,-7273,1,0,0
+tilt,104050361,104050466,1,104050137,102593,104050306,10133,52778,1570,1588,758,56308,56283,56308,1,0,0
+tilt,104055384,104055449,2,104055127,102598,104055341,10135,-14451,0,8350,42939,-8059,-7273,-8059,1,0,0
+tilt,104060445,104060550,1,104060117,102603,104060428,10134,52778,0,1821,-8893,56347,56308,56347,1,0,0
+tilt,104065349,104065414,2,104065107,102608,104065331,10136,-14451,0,7426,17305,-8882,-8059,-8882,1,0,0
+tilt,104070409,104070514,1,104070097,102613,104070389,10135,52778,0,2093,-7718,56402,56347,56402,1,0,0
+tilt,104075482,104075552,2,104075086,102618,104075431,10137,-14451,-1570,6815,-28523,-9627,-8882,-9627,1,0,0
+tilt,104080410,104080516,1,104080076,102623,104080382,10136,52778,0,2294,3689,56448,56402,56448,1,0,0
+tilt,104085445,104085510,2,104085066,102628,104085396,10138,-14451,0,6551,-55162,-10195,-9627,-10195,1,0,0
+tilt,104090418,104090523,1,104090056,102633,104090375,10137,52778,0,2413,1642,56473,56448,56473,1,0,0
+tilt,104095350,104095414,2,104095046,102638,104095291,10139,-14451,0,6589,-62661,-10557,-10195,-10557,1,0,0
+tilt,104100441,104100547,1,104100036,102643,104100402,10138,52778,0,2462,6710,56480,56473,56480,1,0,0
+tilt,104105373,104105438,2,104105026,102648,104105319,10140,-14451,0,7025,-62653,-10656,-10557,-10656,1,0,0
+tilt,104110454,104110559,1,104110015,102653,104110430,10139,52778,1570,2441,3420,56470,56480,56470,1,0,0
+tilt,104115377,104115441,2,104115005,102658,104115344,10141,-14451,0,7690,-56286,-10502,-10656,-10502,1,0,0
+tilt,104120336,104120441,1,104119995,102663,104120320,10140,52778,0,2342,13194,56443,56470,56443,1,0,0
+tilt,104125366,104125431,2,104124985,102668,104125341,10142,-14451,0,8628,-45591,-10091,-10502,-10091,1,0,0
+tilt,104130549,104130654,1,104129975,102673,104130417,10141,52778,0,2257,13459,56422,56443,56422,1,0,0
+tilt,104135333,104135398,2,104134965,102678,104135304,10143,-14451,0,9670,-24238,-9477,-10091,-9477,1,0,0
+tilt,104140388,104140494,1,104139955,102683,104140374,10142,52778,0,2126,6904,56399,56422,56399,1,0,0
+tilt,104145411,104145476,2,104144944,102688,104145401,10144,-14451,-3141,10476,7774,-8806,-9477,-8806,1,0,0
+tilt,104150360,104150465,1,104149934,102693,104150335,10143,52778,0,1995,1709,56382,56399,56382,1,0,0
+tilt,104155510,104155575,2,104154924,102698,104155398,10145,-14451,-1570,11271,26900,-8098,-8806,-8098,1,0,0
+tilt,104160342,104160447,1,104159914,102703,104160325,10144,52778,-1570,1884,3857,56378,56382,56378,1,0,0
+tilt,104165536,104165625,2,104164904,102708,104165427,10146,-14451,-3141,11572,69502,-7544,-8098,-7544,1,0,0
+tilt,104170493,104170622,1,104169894,102713,104170384,10145,52778,-3141,1774,7032,56381,56378,56381,1,0,0
+tilt,104175555,104175620,2,104174883,102718,104175419,10147,-14451,1570,11769,53524,-7104,-7544,-7104,1,0,0
+
+================ FRAME 000113 SUMMARY t=112211ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.45/1.25/0.91
+[MOTOR] Y#1 pos=-0.04521rad(-2.59deg) age=4ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=126/126 err=0/0
+================ END FRAME 000113 ================
+tilt,104180515,104180621,1,104179873,102723,104180379,10146,52778,0,1547,-1534,56361,56381,56361,1,0,0
+tilt,104185556,104185620,2,104184863,102728,104185419,10148,-14451,-1570,11258,65212,-6985,-7104,-6985,1,0,0
+tilt,104190509,104190614,1,104189853,102733,104190399,10147,52778,3141,1462,-5708,56368,56361,56368,1,0,0
+tilt,104195546,104195611,2,104194843,102738,104195410,10149,-14451,0,10346,60966,-7209,-6985,-7209,1,0,0
+tilt,104200499,104200604,1,104199833,102743,104200370,10148,52778,0,1345,-8042,56376,56368,56376,1,0,0
+tilt,104205397,104205462,2,104204822,102748,104205374,10150,-14451,0,9231,39669,-7717,-7209,-7717,1,0,0
+tilt,104210456,104210561,1,104209812,102753,104210320,10149,52778,1570,1229,-4806,56382,56376,56382,1,0,0
+tilt,104215366,104215430,2,104214802,102758,104215331,10151,-14451,0,7874,21531,-8506,-7717,-8506,1,0,0
+tilt,104220433,104220538,1,104219792,102763,104220313,10150,52778,3141,1206,-4885,56406,56382,56406,1,0,0
+tilt,104225463,104225528,2,104224782,102768,104225351,10152,-14451,0,6832,-4047,-9378,-8506,-9378,1,0,0
+tilt,104230534,104230639,1,104229772,102773,104230405,10151,52778,-1570,1214,-5822,56441,56406,56441,1,0,0
+tilt,104235325,104235390,2,104234762,102778,104235313,10153,-14451,0,6151,-24308,-10166,-9378,-10166,1,0,0
+tilt,104240504,104240609,1,104239752,102783,104240394,10152,52778,3141,1230,-6749,56476,56441,56476,1,0,0
+tilt,104245405,104245470,2,104244742,102788,104245375,10154,-14451,-4712,6041,-48787,-10731,-10166,-10731,1,0,0
+tilt,104250484,104250589,1,104249732,102793,104250357,10153,52778,0,1236,-6560,56504,56476,56504,1,0,0
+tilt,104255403,104255467,2,104254721,102798,104255370,10155,-14451,0,6502,-49839,-10950,-10731,-10950,1,0,0
+tilt,104260362,104260467,1,104259711,102803,104260349,10154,52778,0,1282,-2434,56533,56504,56533,1,0,0
+tilt,104265402,104265467,2,104264701,102808,104265364,10156,-14451,0,7461,-61543,-10773,-10950,-10773,1,0,0
+tilt,104270363,104270468,1,104269691,102813,104270342,10155,52778,0,1321,6130,56557,56533,56557,1,0,0
+tilt,104275403,104275468,2,104274681,102818,104275390,10157,-14451,0,8619,-50804,-10272,-10773,-10272,1,0,0
+tilt,104280493,104280598,1,104279671,102823,104280364,10156,52778,-3141,1290,7281,56557,56557,56557,1,0,0
+tilt,104285524,104285589,2,104284660,102828,104285415,10158,-14451,-6283,9476,-19913,-9658,-10272,-9658,1,0,0
+tilt,104290476,104290582,1,104289650,102833,104290388,10157,52778,3141,1166,17032,56523,56557,56523,1,0,0
+tilt,104295505,104295569,2,104294640,102838,104295380,10159,-14451,-3141,10547,-7054,-8902,-9658,-8902,1,0,0
+tilt,104300457,104300563,1,104299630,102843,104300347,10158,52778,-4712,1113,4121,56492,56523,56492,1,0,0
+tilt,104305478,104305542,2,104304620,102848,104305369,10160,-14451,-4712,11261,14200,-8167,-8902,-8167,1,0,0
+tilt,104310417,104310522,1,104309609,102853,104310308,10159,52778,0,1050,10542,56459,56492,56459,1,0,0
+tilt,104315446,104315511,2,104314599,102858,104315365,10161,-14451,0,11390,62156,-7650,-8167,-7650,1,0,0
+tilt,104320510,104320615,1,104319589,102863,104320397,10160,52778,-1570,1237,-3470,56484,56459,56484,1,0,0
+tilt,104325423,104325488,2,104324579,102868,104325326,10162,-14451,3141,11440,39782,-7281,-7650,-7281,1,0,0
+tilt,104330490,104330595,1,104329569,102873,104330391,10161,52778,0,1208,-2280,56476,56484,56476,1,0,0
+tilt,104335409,104335474,2,104334559,102878,104335323,10163,-14451,-4712,10971,61074,-7198,-7281,-7198,1,0,0
+tilt,104340486,104340591,1,104339549,102883,104340383,10162,52778,-1570,1403,-4422,56508,56476,56508,1,0,0
+tilt,104345412,104345477,2,104344539,102888,104345288,10164,-14451,0,10272,65292,-7377,-7198,-7377,1,0,0
+tilt,104350487,104350617,1,104349529,102893,104350375,10163,52778,0,1569,-8719,56545,56508,56545,1,0,0
+tilt,104355407,104355472,2,104354519,102898,104355310,10165,-14451,0,9516,44004,-7741,-7377,-7741,1,0,0
+tilt,104360485,104360616,1,104359508,102903,104360397,10164,52778,-3141,1637,-3405,56559,56545,56559,1,0,0
+tilt,104365396,104365461,2,104364503,102908,104365377,10166,-14451,0,8392,38603,-8356,-7741,-8356,1,0,0
+tilt,104370459,104370589,1,104369488,102913,104370361,10165,52778,-6283,1771,-3666,56579,56559,56579,1,0,0
+tilt,104375479,104375569,2,104374483,102918,104375369,10167,-14451,1570,7442,19413,-9081,-8356,-9081,1,0,0
+tilt,104380421,104380551,1,104379468,102923,104380319,10166,52778,3141,1774,-676,56571,56579,56571,1,0,0
+tilt,104385440,104385520,2,104384458,102928,104385333,10168,-14451,0,6649,-11463,-9812,-9081,-9812,1,0,0
+tilt,104390527,104390656,1,104389447,102933,104390413,10167,52778,0,1737,10903,56544,56571,56544,1,0,0
+tilt,104395407,104395472,2,104394437,102938,104395297,10169,-14451,0,6165,-45580,-10450,-9812,-10450,1,0,0
+tilt,104400466,104400620,1,104399427,102943,104400373,10168,52778,0,1734,10052,56522,56544,56522,1,0,0
+tilt,104405373,104405438,2,104404417,102948,104405362,10170,-14451,-3141,6084,-45595,-10903,-10450,-10903,1,0,0
+tilt,104410484,104410613,1,104409407,102953,104410367,10169,52778,1570,1705,5660,56500,56522,56500,1,0,0
+tilt,104415583,104415648,2,104415441,102959,104415393,10171,-14451,-1570,6521,-64807,-11055,-10903,-11055,1,0,0
+tilt,104420554,104420659,1,104420431,102964,104420393,10170,52778,1570,1705,603,56487,56500,56487,1,0,0
+tilt,104425413,104425526,2,104424376,102968,104425288,10172,-14451,0,7294,-58356,-10902,-11055,-10902,1,0,0
+tilt,104430577,104430683,1,104430411,102974,104430420,10171,52778,-4712,1674,5980,56473,56487,56473,1,0,0
+tilt,104435458,104435523,2,104434356,102978,104435283,10173,-14451,0,8399,-45610,-10432,-10902,-10432,1,0,0
+tilt,104440544,104440649,1,104440390,102984,104440403,10172,52778,0,1640,3799,56461,56473,56461,1,0,0
+tilt,104445422,104445487,2,104444336,102988,104445394,10174,-14451,-1570,9407,-23158,-9793,-10432,-9793,1,0,0
+tilt,104450508,104450613,1,104450370,102994,104450340,10173,52778,-1570,1652,1556,56462,56461,56462,1,0,0
+tilt,104455530,104455595,2,104455360,102999,104455377,10175,-14451,0,10678,2392,-8944,-9793,-8944,1,0,0
+tilt,104460472,104460577,1,104460350,103004,104460430,10174,52778,1570,1557,5885,56444,56462,56444,1,0,0
+tilt,104465328,104465417,2,104464295,103008,104465302,10176,-14451,-6283,11314,32256,-8193,-8944,-8193,1,0,0
+tilt,104470435,104470541,1,104470329,103014,104470391,10175,52778,0,1331,10187,56387,56444,56387,1,0,0
+tilt,104475476,104475541,2,104475319,103019,104475425,10177,-14451,-3141,11578,38589,-7590,-8193,-7590,1,0,0
+tilt,104480428,104480534,1,104480309,103024,104480386,10176,52778,0,1122,9246,56323,56387,56323,1,0,0
+tilt,104485337,104485402,2,104484254,103028,104485291,10178,-14451,-3141,11260,69509,-7312,-7590,-7312,1,0,0
+tilt,104490439,104490544,1,104490289,103034,104490382,10177,52778,0,997,5007,56277,56323,56277,1,0,0
+tilt,104495371,104495436,2,104495279,103039,104495296,10179,-14451,-6283,10597,58877,-7343,-7312,-7343,1,0,0
+tilt,104500448,104500553,1,104500269,103044,104500378,10178,52778,1570,928,-4642,56252,56277,56252,1,0,0
+tilt,104505366,104505431,2,104505258,103049,104505287,10180,-14451,0,9748,46081,-7641,-7343,-7641,1,0,0
+tilt,104510440,104510545,1,104510248,103054,104510373,10179,52778,0,891,-4757,56240,56252,56240,1,0,0
+tilt,104515461,104515526,2,104515238,103059,104515435,10181,-14451,0,8588,42878,-8230,-7641,-8230,1,0,0
+tilt,104520401,104520507,1,104520228,103064,104520362,10180,52778,0,896,-8869,56240,56240,56240,1,0,0
+tilt,104525423,104525488,2,104525218,103069,104525370,10182,-14451,0,7642,10881,-8921,-8230,-8921,1,0,0
+tilt,104530364,104530469,1,104530208,103074,104530319,10181,52778,0,948,-7927,56252,56240,56252,1,0,0
+tilt,104535384,104535449,2,104535197,103079,104535361,10183,-14451,-3141,7005,-4059,-9590,-8921,-9590,1,0,0
+tilt,104540451,104540556,1,104540188,103084,104540411,10182,52778,0,1035,-5794,56273,56252,56273,1,0,0
+tilt,104545364,104545429,2,104545177,103089,104545322,10184,-14451,-4712,6665,-22128,-10144,-9590,-10144,1,0,0
+tilt,104550435,104550541,1,104550167,103094,104550399,10183,52778,1570,1139,-5659,56296,56273,56296,1,0,0
+tilt,104555349,104555414,2,104555157,103099,104555287,10185,-14451,0,6657,-37070,-10511,-10144,-10511,1,0,0
+tilt,104560422,104560527,1,104560147,103104,104560389,10184,52778,0,1260,-1397,56321,56296,56321,1,0,0
+tilt,104565335,104565400,2,104565137,103109,104565283,10186,-14451,0,6956,-60477,-10649,-10511,-10649,1,0,0
+tilt,104570415,104570521,1,104570127,103114,104570382,10185,52778,0,1320,4941,56328,56321,56328,1,0,0
+tilt,104575338,104575403,2,104575117,103119,104575281,10187,-14451,0,7589,-62586,-10529,-10649,-10529,1,0,0
+tilt,104580410,104580515,1,104580107,103124,104580372,10186,52778,0,1320,2583,56312,56328,56312,1,0,0
+tilt,104585432,104585496,2,104585096,103129,104585377,10188,-14451,0,8271,-44477,-10226,-10529,-10226,1,0,0
+tilt,104590373,104590478,1,104590086,103134,104590329,10187,52778,1570,1335,1717,56291,56312,56291,1,0,0
+tilt,104595393,104595458,2,104595076,103139,104595343,10189,-14451,0,9099,-25203,-9757,-10226,-9757,1,0,0
+tilt,104600333,104600438,1,104600066,103144,104600284,10188,52778,-3141,1356,2825,56271,56291,56271,1,0,0
+tilt,104605358,104605423,2,104605056,103149,104605305,10190,-14451,-6283,9603,-745,-9285,-9757,-9285,1,0,0
+tilt,104610428,104610533,1,104610045,103154,104610408,10189,52778,-1570,1428,780,56265,56271,56265,1,0,0
+tilt,104615341,104615406,2,104615035,103159,104615302,10191,-14451,-6283,10231,10943,-8764,-9285,-8764,1,0,0
+tilt,104620410,104620515,1,104620025,103164,104620370,10190,52778,1570,1523,9318,56271,56265,56271,1,0,0
+tilt,104625443,104625507,2,104625015,103169,104625429,10192,-14451,-6283,10757,25872,-8242,-8764,-8242,1,0,0
+tilt,104630392,104630497,1,104630005,103174,104630360,10191,52778,0,1624,-3403,56283,56271,56283,1,0,0
+tilt,104635414,104635478,2,104634995,103179,104635366,10193,-14451,0,11090,33352,-7791,-8242,-7791,1,0,0
+tilt,104640361,104640466,1,104639984,103184,104640318,10192,52778,0,1629,1921,56276,56283,56276,1,0,0
+tilt,104645403,104645468,2,104644975,103189,104645364,10194,-14451,-1570,10536,61003,-7682,-7791,-7682,1,0,0
+tilt,104650351,104650456,1,104649964,103194,104650307,10193,52778,0,1731,1770,56288,56276,56288,1,0,0
+tilt,104655383,104655448,2,104654954,103199,104655326,10195,-14451,0,10099,36510,-7748,-7682,-7748,1,0,0
+tilt,104661267,104661373,1,104660896,103205,104661167,10194,52778,-1570,1659,5919,56267,56288,56267,1,0,0
+tilt,104665342,104665421,2,104664934,103209,104665289,10196,-14451,0,9430,35430,-8013,-7748,-8013,1,0,0
+tilt,104671224,104671330,1,104670876,103215,104671185,10195,52778,0,1717,521,56267,56267,56267,1,0,0
+tilt,104675450,104675515,2,104674913,103219,104675418,10197,-14451,0,8171,20501,-8610,-8013,-8610,1,0,0
+tilt,104681196,104681301,1,104680855,103225,104681137,10196,52778,-3141,1708,-548,56262,56267,56262,1,0,0
+tilt,104685424,104685489,2,104684893,103229,104685383,10198,-14451,0,7187,5528,-9325,-8610,-9325,1,0,0
+tilt,104691178,104691284,1,104690835,103235,104691128,10197,52778,0,1687,1263,56256,56262,56256,1,0,0
+tilt,104695406,104695471,2,104694873,103239,104695379,10199,-14451,0,6407,-13600,-10056,-9325,-10056,1,0,0
+tilt,104701267,104701372,1,104700815,103245,104701151,10198,52778,1570,1636,-1694,56243,56256,56243,1,0,0
+tilt,104705368,104705433,2,104704853,103249,104705340,10200,-14451,-3141,6020,-38182,-10663,-10056,-10663,1,0,0
+tilt,104711228,104711333,1,104710794,103255,104711104,10199,52778,1570,1590,-5901,56232,56243,56232,1,0,0
+tilt,104715327,104715392,2,104714833,103259,104715303,10201,-14451,0,6108,-44529,-11037,-10663,-11037,1,0,0
+tilt,104721187,104721292,1,104720774,103265,104721094,10200,52778,-3141,1613,5659,56242,56232,56242,1,0,0
+tilt,104725414,104725479,2,104724812,103269,104725397,10202,-14451,0,6664,-55219,-11099,-11037,-11099,1,0,0
+tilt,104731161,104731266,1,104730754,103275,104731086,10201,52778,3141,1554,5800,56239,56242,56239,1,0,0
+tilt,104735380,104735445,2,104734792,103279,104735362,10203,-14451,-1570,7579,-43449,-10839,-11099,-10839,1,0,0
+tilt,104741134,104741239,1,104740733,103285,104741077,10202,52778,-4712,1506,4889,56236,56239,56236,1,0,0
+tilt,104745362,104745427,2,104744772,103289,104745326,10204,-14451,0,8622,-38042,-10320,-10839,-10320,1,0,0
+tilt,104751115,104751244,1,104750713,103295,104751072,10203,52778,0,1426,-554,56226,56236,56226,1,0,0
+tilt,104755344,104755409,2,104754751,103299,104755321,10205,-14451,-4712,9518,-8252,-9686,-10320,-9686,1,0,0
+tilt,104761238,104761343,1,104760693,103305,104761097,10204,52778,0,1247,8216,56189,56226,56189,1,0,0
+tilt,104765435,104765500,2,104764731,103309,104765320,10206,-14451,0,10476,3513,-8942,-9686,-8942,1,0,0
+tilt,104771200,104771305,1,104770672,103315,104771058,10205,52778,0,1075,8231,56144,56189,56144,1,0,0
+tilt,104775396,104775461,2,104774711,103319,104775385,10207,-14451,-3141,10962,20529,-8296,-8942,-8296,1,0,0
+tilt,104781161,104781266,1,104780652,103325,104781113,10206,52778,0,915,8333,56099,56144,56099,1,0,0
+tilt,104785477,104785542,2,104784691,103329,104785351,10208,-14451,-3141,11022,33311,-7846,-8296,-7846,1,0,0
+tilt,104791125,104791230,1,104790632,103335,104791071,10207,52778,-3141,822,-2490,56071,56099,56071,1,0,0
+tilt,104795332,104795397,2,104794670,103339,104795317,10209,-14451,-3141,10676,54675,-7672,-7846,-7672,1,0,0
+tilt,104801101,104801206,1,104800612,103345,104801065,10208,52778,0,837,-291,56072,56071,56072,1,0,0
+tilt,104805437,104805502,2,104804650,103349,104805313,10210,-14451,-1570,10273,40801,-7684,-7672,-7684,1,0,0
+tilt,104811097,104811203,1,104810591,103355,104811058,10209,52778,1570,843,-7836,56078,56072,56078,1,0,0
+tilt,104815422,104815487,2,104814629,103359,104815308,10211,-14451,0,9544,55688,-7940,-7684,-7940,1,0,0
+tilt,104821090,104821195,1,104820571,103365,104821050,10210,52778,0,799,-6673,56069,56078,56069,1,0,0
+tilt,104825291,104825355,2,104824609,103369,104825274,10212,-14451,0,8639,36493,-8402,-7940,-8402,1,0,0
+tilt,104831055,104831161,1,104830551,103375,104831009,10211,52778,3141,853,-8918,56074,56069,56074,1,0,0
+tilt,104835491,104835581,2,104834589,103379,104835371,10213,-14451,0,7899,7692,-8959,-8402,-8959,1,0,0
+tilt,104841137,104841242,1,104840531,103385,104841067,10212,52778,0,878,-10234,56074,56074,56074,1,0,0
+tilt,104845452,104845517,2,104844569,103389,104845334,10214,-14451,0,7347,-1888,-9502,-8959,-9502,1,0,0
+tilt,104851097,104851203,1,104850510,103395,104851026,10213,52778,0,964,-6962,56082,56074,56082,1,0,0
+tilt,104855414,104855479,2,104854548,103399,104855299,10215,-14451,-1570,6930,-31762,-9993,-9502,-9993,1,0,0
+tilt,104861057,104861162,1,104860490,103405,104860986,10214,52778,-1570,1006,-4648,56079,56082,56079,1,0,0
+tilt,104865370,104865435,2,104864528,103409,104865359,10216,-14451,0,6784,-37021,-10368,-9993,-10368,1,0,0
+tilt,104871025,104871130,1,104870470,103415,104871007,10215,52778,1570,1165,-6053,56098,56079,56098,1,0,0
+tilt,104875493,104875583,2,104874508,103419,104875356,10217,-14451,0,6922,-48759,-10570,-10368,-10570,1,0,0
+tilt,104881020,104881126,1,104880450,103425,104880965,10216,52778,0,1283,-2748,56114,56098,56114,1,0,0
+tilt,104885503,104885576,2,104884488,103429,104885352,10218,-14451,-1570,7388,-42325,-10550,-10570,-10550,1,0,0
+tilt,104890999,104891104,1,104890429,103435,104890955,10217,52778,-1570,1386,8134,56122,56114,56122,1,0,0
+tilt,104895472,104895545,2,104894467,103439,104895316,10219,-14451,1570,8099,-32738,-10304,-10550,-10304,1,0,0
+tilt,104901076,104901182,1,104900411,103445,104900979,10218,52778,-1570,1343,10432,56093,56122,56093,1,0,0
+tilt,104905585,104905650,2,104905399,103450,104905407,10220,-14451,1570,9047,-13557,-9825,-10304,-9825,1,0,0
+tilt,104911040,104911145,1,104910390,103455,104910942,10219,52778,0,1363,1806,56066,56093,56066,1,0,0
+tilt,104915546,104915610,2,104915378,103460,104915371,10221,-14451,-6283,9760,-1767,-9278,-9825,-9278,1,0,0
+tilt,104921000,104921106,1,104920368,103465,104920932,10220,52778,0,1389,6151,56045,56066,56045,1,0,0
+tilt,104925507,104925571,2,104925358,103470,104925334,10222,-14451,-6283,10474,14175,-8681,-9278,-8681,1,0,0
+tilt,104931081,104931187,1,104930348,103475,104930951,10221,52778,1570,1389,7273,56021,56045,56021,1,0,0
+tilt,104935476,104935541,2,104935338,103480,104935299,10223,-14451,-6283,10946,33356,-8131,-8681,-8131,1,0,0
+tilt,104940942,104941048,1,104940327,103485,104940912,10222,52778,0,1364,7183,55993,56021,55993,1,0,0
+tilt,104945459,104945524,2,104945317,103490,104945367,10224,-14451,-4712,10893,43973,-7785,-8131,-7785,1,0,0
+tilt,104950926,104951032,1,104950307,103495,104950903,10223,52778,-1570,1411,-3532,55984,55993,55984,1,0,0
+tilt,104955443,104955508,2,104955297,103500,104955362,10225,-14451,0,10694,32269,-7617,-7785,-7617,1,0,0
+tilt,104961022,104961127,1,104960287,103505,104960927,10224,52778,0,1370,1795,55962,55984,55962,1,0,0
+tilt,104965411,104965476,2,104965277,103510,104965332,10226,-14451,-1570,10005,40763,-7736,-7617,-7736,1,0,0
+tilt,104970985,104971090,1,104970267,103515,104970889,10225,52778,0,1373,-3456,55949,55962,55949,1,0,0
+tilt,104975371,104975436,2,104975257,103520,104975295,10227,-14451,0,9012,36473,-8145,-7736,-8145,1,0,0
+tilt,104980945,104981051,1,104980247,103525,104980910,10226,52778,0,1375,-5725,55941,55949,55941,1,0,0
+tilt,104985453,104985518,2,104985236,103530,104985393,10228,-14451,0,8092,20473,-8723,-8145,-8723,1,0,0
+tilt,104990909,104991014,1,104990226,103535,104990870,10227,52778,0,1397,-2627,55940,55941,55940,1,0,0
+tilt,104995414,104995478,2,104995216,103540,104995357,10229,-14451,0,7266,2349,-9373,-8723,-9373,1,0,0
+tilt,105000997,105001103,1,105000206,103545,105000892,10228,52778,-1570,1422,3739,55945,55940,55945,1,0,0
+tilt,105005396,105005461,2,105005196,103550,105005352,10230,-14451,1570,6773,-17868,-9964,-9373,-9964,1,0,0
+tilt,105010982,105011111,1,105010186,103555,105010886,10229,52778,0,1390,-1851,55939,55945,55939,1,0,0
+tilt,105015380,105015445,2,105015175,103560,105015322,10231,-14451,0,6631,-26419,-10404,-9964,-10404,1,0,0
+tilt,105020965,105021095,1,105020166,103565,105020874,10230,52778,0,1408,-1608,55941,55939,55941,1,0,0
+tilt,105025356,105025421,2,105025155,103570,105025317,10232,-14451,0,6884,-39245,-10608,-10404,-10608,1,0,0
+tilt,105030932,105031061,1,105030145,103575,105030866,10231,52778,0,1396,1407,55941,55941,55941,1,0,0
+tilt,105035439,105035504,2,105035135,103580,105035382,10233,-14451,-3141,7404,-39122,-10571,-10608,-10571,1,0,0
+tilt,105040895,105041024,1,105040125,103585,105040863,10232,52778,1570,1350,-689,55932,55941,55932,1,0,0
+tilt,105045402,105045467,2,105045115,103590,105045346,10234,-14451,0,8095,-40231,-10316,-10571,-10316,1,0,0
+tilt,105051002,105051132,1,105050105,103595,105050851,10233,52778,1570,1273,5978,55913,55932,55913,1,0,0
+tilt,105055366,105055431,2,105055094,103600,105055310,10235,-14451,1570,8811,-22079,-9914,-10316,-9914,1,0,0
+tilt,105060963,105061068,1,105060084,103605,105060848,10234,52778,-3141,1210,4768,55895,55913,55895,1,0,0
+tilt,105065453,105065518,2,105065074,103610,105065407,10236,-14451,-4712,9220,-12492,-9510,-9914,-9510,1,0,0
+tilt,105071108,105071213,1,105070064,103615,105070827,10235,52778,-1570,1126,7246,55873,55895,55873,1,0,0
+tilt,105075470,105075542,2,105075054,103620,105075373,10237,-14451,0,9969,-5063,-8995,-9510,-8995,1,0,0
+tilt,105080944,105081074,1,105080044,103625,105080814,10236,52778,0,1087,4972,55860,55873,55860,1,0,0
+tilt,105085433,105085498,2,105085033,103630,105085371,10238,-14451,-7853,10027,25897,-8644,-8995,-8644,1,0,0
+tilt,105090917,105091036,1,105090023,103635,105090805,10237,52778,0,1178,-8743,55882,55860,55882,1,0,0
+tilt,105095400,105095464,2,105095013,103640,105095335,10239,-14451,-4712,10016,28021,-8414,-8644,-8414,1,0,0
+tilt,105100880,105100985,1,105100003,103645,105100792,10238,52778,-3141,1173,2973,55892,55882,55892,1,0,0
+tilt,105105363,105105428,2,105104993,103650,105105301,10240,-14451,0,10248,38653,-8187,-8414,-8187,1,0,0
+tilt,105110842,105110947,1,105109983,103655,105110783,10239,52778,0,1129,-4686,55886,55892,55886,1,0,0
+tilt,105115444,105115509,2,105114973,103660,105115431,10241,-14451,0,9859,38660,-8165,-8187,-8165,1,0,0
+tilt,105120923,105121053,1,105119962,103665,105120804,10240,52778,-1570,1164,-9801,55892,55886,55892,1,0,0
+tilt,105125411,105125492,2,105124952,103670,105125396,10242,-14451,-6283,8849,45044,-8488,-8165,-8488,1,0,0
+tilt,105130774,105130879,1,105129942,103675,105130761,10241,52778,-4712,1247,-2361,55913,55892,55913,1,0,0
+tilt,105135382,105135471,2,105134932,103680,105135359,10243,-14451,-1570,8413,13009,-8838,-8488,-8838,1,0,0
+tilt,105140871,105141002,1,105139922,103685,105140779,10242,52778,0,1239,-7853,55917,55913,55917,1,0,0
+tilt,105145378,105145451,2,105144912,103690,105145325,10244,-14451,0,7698,4494,-9308,-8838,-9308,1,0,0
+tilt,105150853,105150984,1,105149902,103695,105150740,10243,52778,3141,1335,-6887,55938,55917,55938,1,0,0
+tilt,105155363,105155428,2,105154892,103700,105155325,10245,-14451,0,6849,-7201,-9900,-9308,-9900,1,0,0
+tilt,105160819,105160949,1,105159881,103705,105160727,10244,52778,-4712,1466,-3609,55973,55938,55973,1,0,0
+tilt,105165348,105165413,2,105164871,103710,105165294,10246,-14451,0,6442,-10448,-10429,-9900,-10429,1,0,0
+tilt,105170804,105170934,1,105169861,103715,105170718,10245,52778,0,1453,2594,55978,55973,55978,1,0,0
+
+================ FRAME 000114 SUMMARY t=113211ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.42/1.23/0.92
+[MOTOR] Y#1 pos=-0.04482rad(-2.57deg) age=4ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=127/127 err=0/0
+================ END FRAME 000114 ================
+tilt,105175430,105175494,2,105174851,103720,105175388,10247,-14451,0,6367,-37072,-10800,-10429,-10800,1,0,0
+tilt,105180767,105180897,1,105179841,103725,105180706,10246,52778,-3141,1530,1662,55993,55978,55993,1,0,0
+tilt,105185391,105185456,2,105184831,103730,105185350,10248,-14451,-1570,6575,-43434,-10974,-10800,-10974,1,0,0
+tilt,105190870,105190975,1,105189820,103735,105190731,10247,52778,0,1594,2810,56011,55993,56011,1,0,0
+tilt,105195353,105195418,2,105194810,103740,105195314,10249,-14451,0,7140,-23202,-10909,-10974,-10909,1,0,0
+tilt,105200844,105200950,1,105199800,103745,105200715,10248,52778,0,1620,1794,56021,56011,56021,1,0,0
+tilt,105205335,105205400,2,105204790,103750,105205310,10250,-14451,0,7974,-38116,-10582,-10909,-10582,1,0,0
+tilt,105210824,105210930,1,105209780,103755,105210675,10249,52778,-1570,1649,625,56030,56021,56030,1,0,0
+tilt,105215437,105215502,2,105214770,103760,105215339,10251,-14451,-7853,8655,-20997,-10140,-10582,-10140,1,0,0
+tilt,105220804,105220909,1,105219760,103765,105220665,10250,52778,-1570,1675,-8890,56040,56030,56040,1,0,0
+tilt,105225524,105225588,2,105224750,103770,105225408,10252,-14451,0,9693,-7149,-9504,-10140,-9504,1,0,0
+tilt,105230767,105230872,1,105229739,103775,105230684,10251,52778,0,1578,3977,56023,56040,56023,1,0,0
+tilt,105235486,105235551,2,105234729,103780,105235372,10253,-14451,-4712,10081,12062,-8961,-9504,-8961,1,0,0
+tilt,105240704,105240834,1,105239719,103785,105240675,10252,52778,0,1514,3840,56006,56023,56006,1,0,0
+tilt,105245447,105245512,2,105244709,103790,105245335,10254,-14451,-4712,9997,34364,-8634,-8961,-8634,1,0,0
+tilt,105250834,105250939,1,105250697,103796,105250665,10253,52778,0,1505,7055,56005,56006,56005,1,0,0
+tilt,105255418,105255483,2,105254689,103800,105255297,10255,-14451,0,10003,35415,-8414,-8634,-8414,1,0,0
+tilt,105260806,105260912,1,105260676,103806,105260628,10254,52778,-1570,1406,4043,55991,56005,55991,1,0,0
+tilt,105265512,105265577,2,105264668,103810,105265393,10256,-14451,0,9695,32212,-8369,-8414,-8369,1,0,0
+tilt,105270788,105270894,1,105270656,103816,105270621,10255,52778,0,1371,5943,55987,55991,55987,1,0,0
+tilt,105275370,105275435,2,105274649,103820,105275357,10257,-14451,0,8998,34378,-8570,-8369,-8570,1,0,0
+tilt,105280766,105280871,1,105280636,103826,105280611,10256,52778,0,1396,-8051,56004,55987,56004,1,0,0
+tilt,105285469,105285534,2,105284633,103830,105285353,10258,-14451,0,8260,32154,-8953,-8570,-8953,1,0,0
+tilt,105290734,105290852,1,105290616,103836,105290633,10257,52778,0,1366,592,56014,56004,56014,1,0,0
+tilt,105295428,105295493,2,105294615,103840,105295316,10259,-14451,0,7613,9835,-9413,-8953,-9413,1,0,0
+tilt,105300692,105300813,1,105300595,103846,105300627,10258,52778,0,1360,-3615,56026,56014,56026,1,0,0
+tilt,105305507,105305572,2,105304587,103850,105305380,10260,-14451,0,7077,-1946,-9899,-9413,-9899,1,0,0
+tilt,105310628,105310746,1,105309577,103855,105310613,10259,52778,0,1362,-7019,56041,56026,56041,1,0,0
+tilt,105315465,105315530,2,105314567,103860,105315340,10261,-14451,0,6694,-10382,-10343,-9899,-10343,1,0,0
+tilt,105320753,105320858,1,105320555,103866,105320606,10260,52778,3141,1373,412,56057,56041,56057,1,0,0
+tilt,105325425,105325490,2,105324547,103870,105325304,10262,-14451,0,6609,-30651,-10662,-10343,-10662,1,0,0
+tilt,105330725,105330831,1,105330535,103876,105330598,10261,52778,-3141,1346,-1664,56064,56057,56064,1,0,0
+tilt,105335284,105335349,2,105334526,103880,105335268,10263,-14451,0,6736,-38100,-10828,-10662,-10828,1,0,0
+tilt,105340704,105340810,1,105340514,103886,105340594,10262,52778,-3141,1415,-542,56090,56064,56090,1,0,0
+tilt,105345532,105345621,2,105344506,103890,105345395,10264,-14451,0,7095,-37006,-10822,-10828,-10822,1,0,0
+tilt,105350689,105350795,1,105350494,103896,105350584,10263,52778,0,1346,779,56088,56090,56088,1,0,0
+tilt,105355480,105355593,2,105354486,103900,105355358,10265,-14451,0,7642,-40252,-10635,-10822,-10635,1,0,0
+tilt,105360651,105360756,1,105360481,103906,105360576,10264,52778,-1570,1288,-1578,56077,56088,56077,1,0,0
+tilt,105365454,105365554,2,105364466,103910,105365318,10266,-14451,-6283,8068,-16788,-10375,-10635,-10375,1,0,0
+tilt,105370611,105370716,1,105370460,103916,105370596,10265,52778,-1570,1277,696,56075,56077,56075,1,0,0
+tilt,105375419,105375517,2,105374445,103920,105375283,10267,-14451,3141,8863,-13564,-9939,-10375,-9939,1,0,0
+tilt,105380692,105380797,1,105380433,103926,105380587,10266,52778,0,1122,7131,56040,56075,56040,1,0,0
+tilt,105385387,105385476,2,105384425,103930,105385351,10268,-14451,-1570,9445,10914,-9463,-9939,-9463,1,0,0
+tilt,105390652,105390757,1,105390413,103936,105390579,10267,52778,0,1100,-259,56025,56040,56025,1,0,0
+tilt,105395355,105395445,2,105394405,103940,105395341,10269,-14451,0,9885,26955,-9004,-9463,-9004,1,0,0
+tilt,105400631,105400737,1,105400392,103946,105400572,10268,52778,0,958,-4569,55987,56025,55987,1,0,0
+tilt,105405335,105405426,2,105404384,103950,105405303,10270,-14451,-4712,9971,46108,-8675,-9004,-8675,1,0,0
+tilt,105410612,105410718,1,105410372,103956,105410536,10269,52778,0,944,2908,55972,55987,55972,1,0,0
+tilt,105415321,105415411,2,105414364,103960,105415301,10271,-14451,-4712,9741,46148,-8532,-8675,-8532,1,0,0
+tilt,105420586,105420691,1,105420352,103966,105420526,10270,52778,0,982,-9872,55976,55972,55976,1,0,0
+tilt,105425450,105425515,2,105425342,103971,105425373,10272,-14451,0,9556,32287,-8493,-8532,-8493,1,0,0
+tilt,105430669,105430774,1,105430332,103976,105430546,10271,52778,1570,1000,5091,55980,55976,55980,1,0,0
+tilt,105435388,105435452,2,105434324,103980,105435340,10273,-14451,0,8985,36501,-8659,-8493,-8659,1,0,0
+tilt,105440631,105440736,1,105440311,103986,105440537,10272,52778,6283,1001,789,55977,55980,55977,1,0,0
+tilt,105445350,105445415,2,105444303,103990,105445293,10274,-14451,0,8144,14076,-9042,-8659,-9042,1,0,0
+tilt,105450592,105450697,1,105450291,103996,105450532,10273,52778,0,1002,-4681,55968,55977,55968,1,0,0
+tilt,105455456,105455521,2,105455281,104001,105455393,10275,-14451,0,7437,7691,-9535,-9042,-9535,1,0,0
+tilt,105460567,105460672,1,105460271,104006,105460494,10274,52778,-1570,1084,-6939,55976,55968,55976,1,0,0
+tilt,105465562,105465627,2,105465261,104011,105465450,10276,-14451,0,6932,-1875,-10029,-9535,-10029,1,0,0
+tilt,105470673,105470778,1,105470250,104016,105470552,10275,52778,0,1125,-6833,55978,55976,55978,1,0,0
+tilt,105475427,105475492,2,105475240,104021,105475414,10277,-14451,0,6673,-21112,-10432,-10029,-10432,1,0,0
+tilt,105480538,105480643,1,105480230,104026,105480473,10276,52778,-4712,1214,-8030,55988,55978,55988,1,0,0
+tilt,105485401,105485466,2,105485221,104031,105485378,10278,-14451,0,6785,-32859,-10662,-10432,-10662,1,0,0
+tilt,105490621,105490726,1,105490210,104036,105490493,10277,52778,-4712,1311,-1609,56001,55988,56001,1,0,0
+tilt,105495365,105495429,2,105495200,104041,105495342,10279,-14451,3141,7155,-32803,-10692,-10662,-10692,1,0,0
+tilt,105500583,105500688,1,105500190,104046,105500484,10278,52778,1570,1409,-2595,56016,56001,56016,1,0,0
+tilt,105505447,105505512,2,105505179,104051,105505406,10280,-14451,0,7633,-36028,-10551,-10692,-10551,1,0,0
+tilt,105510547,105510652,1,105510169,104056,105510448,10279,52778,-1570,1379,5059,55999,56016,55999,1,0,0
+tilt,105515409,105515474,2,105515159,104061,105515368,10281,-14451,-6283,8002,-24238,-10340,-10551,-10340,1,0,0
+tilt,105520508,105520613,1,105520149,104066,105520442,10280,52778,0,1454,7089,55999,55999,55999,1,0,0
+tilt,105525379,105525444,2,105525139,104071,105525335,10282,-14451,-1570,8875,-14600,-9911,-10340,-9911,1,0,0
+tilt,105530488,105530593,1,105530129,104076,105530458,10281,52778,0,1355,2801,55963,55999,55963,1,0,0
+tilt,105535361,105535426,2,105535119,104081,105535299,10283,-14451,-3141,9124,7762,-9549,-9911,-9549,1,0,0
+tilt,105540472,105540577,1,105540109,104086,105540418,10282,52778,1570,1371,7108,55945,55963,55945,1,0,0
+tilt,105545344,105545408,2,105545098,104091,105545297,10284,-14451,0,9449,10957,-9201,-9549,-9201,1,0,0
+tilt,105550446,105550551,1,105550088,104096,105550410,10283,52778,0,1256,11550,55903,55945,55903,1,0,0
+tilt,105555428,105555493,2,105555078,104101,105555361,10285,-14451,-4712,9407,24791,-8986,-9201,-8986,1,0,0
+tilt,105560528,105560633,1,105560068,104106,105560462,10284,52778,0,1257,3977,55884,55903,55884,1,0,0
+tilt,105565389,105565454,2,105565059,104111,105565325,10286,-14451,0,9477,25870,-8821,-8986,-8821,1,0,0
+tilt,105570489,105570594,1,105570048,104116,105570450,10285,52778,1570,1191,-5585,55859,55884,55859,1,0,0
+tilt,105575352,105575416,2,105575037,104121,105575287,10287,-14451,1570,9201,38660,-8807,-8821,-8807,1,0,0
+tilt,105580450,105580569,1,105580027,104126,105580406,10286,52778,0,1224,-9016,55857,55859,55857,1,0,0
+tilt,105585431,105585496,2,105585017,104131,105585386,10288,-14451,0,8573,25828,-9004,-8807,-9004,1,0,0
+tilt,105590561,105590666,1,105590007,104136,105590431,10287,52778,0,1204,-4634,55851,55857,55851,1,0,0
+tilt,105595410,105595489,2,105594997,104141,105595349,10289,-14451,1570,8073,16170,-9297,-9004,-9297,1,0,0
+tilt,105600542,105600647,1,105599987,104146,105600421,10288,52778,1570,1142,-5823,55833,55851,55833,1,0,0
+tilt,105605389,105605478,2,105604976,104151,105605347,10290,-14451,0,7534,13045,-9670,-9297,-9670,1,0,0
+tilt,105610524,105610629,1,105609966,104156,105610444,10289,52778,0,1199,-2885,55840,55833,55840,1,0,0
+tilt,105615381,105615456,2,105614956,104161,105615311,10291,-14451,-3141,6923,241,-10120,-9670,-10120,1,0,0
+tilt,105620492,105620597,1,105619946,104166,105620428,10290,52778,0,1232,595,55850,55840,55850,1,0,0
+tilt,105625474,105625539,2,105624936,104171,105625439,10292,-14451,0,6592,-10446,-10529,-10120,-10529,1,0,0
+tilt,105630573,105630678,1,105629926,104176,105630455,10291,52778,-1570,1274,3712,55862,55850,55862,1,0,0
+tilt,105635435,105635500,2,105634916,104181,105635402,10293,-14451,0,6451,-20012,-10842,-10529,-10842,1,0,0
+tilt,105640535,105640640,1,105639905,104186,105640442,10292,52778,1570,1320,-627,55876,55862,55876,1,0,0
+tilt,105645395,105645460,2,105644895,104191,105645364,10294,-14451,0,6534,-30665,-11019,-10842,-11019,1,0,0
+tilt,105650493,105650598,1,105649885,104196,105650400,10293,52778,0,1296,5792,55873,55876,55873,1,0,0
+tilt,105655362,105655426,2,105654877,104201,105655294,10295,-14451,0,6901,-28513,-11017,-11019,-11017,1,0,0
+tilt,105660469,105660575,1,105659866,104206,105660390,10294,52778,-3141,1301,-1659,55870,55873,55870,1,0,0
+tilt,105665343,105665408,2,105664855,104211,105665290,10296,-14451,0,7514,-28584,-10811,-11017,-10811,1,0,0
+tilt,105670451,105670557,1,105669845,104216,105670379,10295,52778,1570,1276,5212,55861,55870,55861,1,0,0
+tilt,105675445,105675510,2,105674834,104221,105675420,10297,-14451,0,8192,-22100,-10447,-10811,-10447,1,0,0
+tilt,105680548,105680654,1,105679824,104226,105680438,10296,52778,0,1142,14713,55824,55861,55824,1,0,0
+tilt,105685410,105685475,2,105684814,104231,105685387,10298,-14451,-3141,8674,-2844,-10054,-10447,-10054,1,0,0
+tilt,105690509,105690615,1,105689804,104236,105690396,10297,52778,1570,1044,3796,55786,55824,55786,1,0,0
+tilt,105695370,105695435,2,105694794,104241,105695345,10299,-14451,0,9455,-6129,-9530,-10054,-9530,1,0,0
+tilt,105700469,105700574,1,105699784,104246,105700385,10298,52778,0,894,806,55736,55786,55736,1,0,0
+tilt,105705452,105705517,2,105704773,104251,105705341,10300,-14451,-1570,9648,14137,-9120,-9530,-9120,1,0,0
+tilt,105710431,105710536,1,105709764,104256,105710408,10299,52778,0,836,-1190,55704,55736,55704,1,0,0
+tilt,105715416,105715481,2,105714754,104261,105715303,10301,-14451,-3141,9435,39723,-8929,-9120,-8929,1,0,0
+tilt,105720519,105720624,1,105719743,104266,105720432,10300,52778,0,885,-3571,55705,55704,55705,1,0,0
+tilt,105725514,105725579,2,105724733,104271,105725402,10302,-14451,-1570,9484,14110,-8775,-8929,-8775,1,0,0
+tilt,105730503,105730608,1,105729723,104276,105730393,10301,52778,0,819,-3572,55689,55705,55689,1,0,0
+tilt,105735494,105735559,2,105734713,104281,105735364,10303,-14451,-3141,8793,36547,-8911,-8775,-8911,1,0,0
+tilt,105740483,105740588,1,105739703,104286,105740383,10302,52778,0,860,-10080,55690,55689,55690,1,0,0
+tilt,105745469,105745534,2,105744695,104291,105745359,10304,-14451,0,8278,26973,-9171,-8911,-9171,1,0,0
+tilt,105750447,105750553,1,105749683,104296,105750340,10303,52778,0,858,-6839,55684,55690,55684,1,0,0
+tilt,105755307,105755371,2,105754675,104301,105755294,10305,-14451,0,7778,15182,-9503,-9171,-9503,1,0,0
+tilt,105760406,105760511,1,105759662,104306,105760327,10304,52778,0,946,-12240,55696,55684,55696,1,0,0
+tilt,105765509,105765574,2,105764652,104311,105765414,10306,-14451,0,7276,-7214,-9893,-9503,-9893,1,0,0
+tilt,105770490,105770595,1,105769642,104316,105770388,10305,52778,0,1060,-8029,55718,55696,55718,1,0,0
+tilt,105775470,105775534,2,105774632,104321,105775379,10307,-14451,0,6974,-5056,-10248,-9893,-10248,1,0,0
+tilt,105780449,105780554,1,105779622,104326,105780345,10306,52778,-1570,1153,-4911,55736,55718,55736,1,0,0
+tilt,105785432,105785496,2,105784611,104331,105785343,10308,-14451,0,6896,-14665,-10508,-10248,-10508,1,0,0
+tilt,105790422,105790527,1,105789601,104336,105790335,10307,52778,0,1193,-3740,55739,55736,55739,1,0,0
+tilt,105795290,105795354,2,105794592,104341,105795276,10309,-14451,0,7017,-27448,-10636,-10508,-10636,1,0,0
+tilt,105800518,105800663,1,105799581,104346,105800428,10308,52778,0,1276,-2725,55746,55739,55746,1,0,0
+tilt,105805390,105805455,2,105804571,104351,105805371,10310,-14451,-1570,7320,-33882,-10620,-10636,-10620,1,0,0
+tilt,105810496,105810649,1,105809561,104356,105810384,10309,52778,3141,1307,8081,55742,55746,55742,1,0,0
+tilt,105815476,105815541,2,105814551,104361,105815367,10311,-14451,-1570,7667,-27441,-10495,-10620,-10495,1,0,0
+tilt,105820454,105820607,1,105819540,104366,105820342,10310,52778,0,1322,11201,55731,55742,55731,1,0,0
+tilt,105825313,105825378,2,105824531,104371,105825295,10312,-14451,3141,8049,-9303,-10293,-10495,-10293,1,0,0
+tilt,105830412,105830565,1,105829520,104376,105830298,10311,52778,0,1214,10210,55690,55731,55690,1,0,0
+tilt,105835562,105835627,2,105834510,104381,105835393,10313,-14451,0,8366,-3949,-10048,-10293,-10048,1,0,0
+tilt,105840544,105840650,1,105839500,104386,105840391,10312,52778,0,1119,15705,55643,55690,55643,1,0,0
+tilt,105845526,105845591,2,105844490,104391,105845354,10314,-14451,-4712,8556,16247,-9833,-10048,-9833,1,0,0
+tilt,105850510,105850615,1,105849479,104396,105850347,10313,52778,1570,1094,11226,55614,55643,55614,1,0,0
+tilt,105855332,105855421,2,105854469,104401,105855317,10315,-14451,0,8928,15107,-9568,-9833,-9568,1,0,0
+tilt,105860490,105860596,1,105859459,104406,105860341,10314,52778,-3141,1012,4831,55579,55614,55579,1,0,0
+tilt,105865329,105865402,2,105864449,104411,105865315,10316,-14451,0,9039,29037,-9356,-9568,-9356,1,0,0
+tilt,105870470,105870576,1,105869439,104416,105870325,10315,52778,0,974,427,55555,55579,55555,1,0,0
+tilt,105875314,105875379,2,105874429,104421,105875275,10317,-14451,-3141,8530,39662,-9387,-9356,-9387,1,0,0
+tilt,105880580,105880685,1,105880417,104427,105880414,10316,52778,-1570,1076,-5944,55570,55555,55570,1,0,0
+tilt,105885392,105885482,2,105884409,104431,105885369,10318,-14451,0,8231,13986,-9500,-9387,-9500,1,0,0
+tilt,105890539,105890645,1,105890396,104437,105890414,10317,52778,0,1107,-11625,55581,55570,55581,1,0,0
+tilt,105895350,105895440,2,105894388,104441,105895332,10319,-14451,0,7776,13956,-9726,-9500,-9726,1,0,0
+tilt,105900498,105900603,1,105900376,104447,105900329,10318,52778,0,1210,-10777,55608,55581,55608,1,0,0
+tilt,105905308,105905398,2,105904368,104451,105905293,10320,-14451,0,6961,4333,-10144,-9726,-10144,1,0,0
+tilt,105910454,105910559,1,105910356,104457,105910414,10319,52778,0,1300,-7598,55636,55608,55636,1,0,0
+tilt,105915412,105915477,2,105914348,104461,105915364,10321,-14451,0,6472,-7517,-10586,-10144,-10586,1,0,0
+tilt,105920547,105920652,1,105920336,104467,105920407,10320,52778,3141,1372,2028,55659,55636,55659,1,0,0
+tilt,105925396,105925460,2,105924327,104471,105925357,10322,-14451,0,6284,-23502,-10935,-10586,-10935,1,0,0
+tilt,105930527,105930632,1,105930317,104477,105930395,10321,52778,0,1528,1655,55701,55659,55701,1,0,0
+tilt,105935374,105935439,2,105934307,104481,105935347,10323,-14451,0,6322,-25621,-11154,-10935,-11154,1,0,0
+tilt,105940348,105940453,1,105939297,104486,105940327,10322,52778,0,1633,13595,55738,55701,55738,1,0,0
+tilt,105945322,105945387,2,105944287,104491,105945279,10324,-14451,0,6620,-29896,-11199,-11154,-11199,1,0,0
+tilt,105950452,105950557,1,105950275,104497,105950414,10323,52778,0,1794,12308,55788,55738,55788,1,0,0
+tilt,105955436,105955501,2,105955265,104502,105955375,10325,-14451,-1570,7131,-25605,-11060,-11199,-11060,1,0,0
+tilt,105960422,105960527,1,105960254,104507,105960403,10324,52778,1570,1972,15474,55847,55788,55847,1,0,0
+tilt,105965423,105965488,2,105965244,104512,105965369,10326,-14451,0,7492,-14958,-10851,-11060,-10851,1,0,0
+tilt,105970414,105970519,1,105970234,104517,105970395,10325,52778,0,2019,26216,55881,55847,55881,1,0,0
+tilt,105975405,105975470,2,105975224,104522,105975362,10327,-14451,1570,7836,-3282,-10602,-10851,-10602,1,0,0
+tilt,105980396,105980501,1,105980214,104527,105980356,10326,52778,4712,2121,12386,55922,55881,55922,1,0,0
+tilt,105985399,105985464,2,105985204,104532,105985331,10328,-14451,-6283,7685,5202,-10488,-10602,-10488,1,0,0
+tilt,105990405,105990510,1,105990194,104537,105990377,10327,52778,6283,2214,11257,55967,55922,55967,1,0,0
+tilt,105995402,105995467,2,105995183,104542,105995358,10329,-14451,3141,8280,19099,-10219,-10488,-10219,1,0,0
+tilt,106000401,106000506,1,106000173,104547,106000370,10328,52778,0,2020,22048,55947,55967,55947,1,0,0
+tilt,106005400,106005465,2,106005163,104552,106005357,10330,-14451,-1570,8346,23352,-10019,-10219,-10019,1,0,0
+tilt,106010394,106010499,1,106010153,104557,106010361,10329,52778,0,1809,26512,55905,55947,55905,1,0,0
+tilt,106015381,106015446,2,106015143,104562,106015319,10331,-14451,-4712,7904,44730,-10040,-10019,-10040,1,0,0
+tilt,106020367,106020473,1,106020133,104567,106020352,10330,52778,3141,1408,23239,55815,55905,55815,1,0,0
+tilt,106025355,106025420,2,106025122,104572,106025314,10332,-14451,0,8039,34092,-10005,-10040,-10005,1,0,0
+tilt,106030343,106030449,1,106030112,104577,106030311,10331,52778,0,871,23273,55679,55815,55679,1,0,0
+tilt,106035333,106035398,2,106035102,104582,106035277,10333,-14451,0,7879,26685,-10033,-10005,-10033,1,0,0
+tilt,106040439,106040545,1,106040092,104587,106040400,10332,52778,1570,403,11805,55548,55679,55548,1,0,0
+tilt,106045427,106045492,2,106045082,104592,106045375,10334,-14451,0,7462,30988,-10193,-10033,-10193,1,0,0
+tilt,106050414,106050520,1,106050072,104597,106050394,10333,52778,1570,19,4342,55443,55548,55443,1,0,0
+tilt,106055404,106055469,2,106055061,104602,106055338,10335,-14451,-3141,7210,14032,-10376,-10193,-10376,1,0,0
+tilt,106060400,106060506,1,106060051,104607,106060383,10334,52778,-3141,-373,2228,55342,55443,55342,1,0,0
+tilt,106065400,106065465,2,106065041,104612,106065335,10336,-14451,0,6893,-828,-10600,-10376,-10600,1,0,0
+tilt,106070398,106070528,1,106070031,104617,106070375,10335,52778,0,-824,-5047,55224,55342,55224,1,0,0
+tilt,106075422,106075520,2,106075021,104622,106075331,10337,-14451,0,6677,-4026,-10820,-10600,-10820,1,0,0
+tilt,106080394,106080524,1,106080011,104627,106080365,10336,52778,0,-1237,-12082,55101,55224,55101,1,0,0
+tilt,106085398,106085473,2,106085001,104632,106085327,10338,-14451,0,6608,-21042,-10984,-10820,-10984,1,0,0
+tilt,106090388,106090502,1,106089991,104637,106090368,10337,52778,0,-1641,-12108,54968,55101,54968,1,0,0
+tilt,106095386,106095451,2,106094981,104642,106095293,10339,-14451,-1570,6789,-23139,-11032,-10984,-11032,1,0,0
+tilt,106100375,106100481,1,106099970,104647,106100318,10338,52778,0,-2049,-10703,54818,54968,54818,1,0,0
+tilt,106105363,106105428,2,106104960,104652,106105292,10340,-14451,0,7054,-20982,-10977,-11032,-10977,1,0,0
+tilt,106110589,106110695,1,106109950,104657,106110472,10339,52778,-1570,-2458,-15832,54649,54818,54649,1,0,0
+tilt,106115468,106115534,2,106114940,104662,106115452,10341,-14451,3141,7631,-23091,-10745,-10977,-10745,1,0,0
+tilt,106120586,106120692,1,106119930,104667,106120463,10340,52778,-3141,-2788,-14655,54476,54649,54476,1,0,0
+tilt,106125467,106125532,2,106124920,104672,106125449,10342,-14451,0,8196,-17767,-10406,-10745,-10406,1,0,0
+tilt,106130465,106130571,1,106129909,104677,106130451,10341,52778,0,-3039,-19710,54304,54476,54304,1,0,0
+tilt,106135467,106135532,2,106134899,104682,106135448,10343,-14451,-6283,8547,-10291,-10065,-10406,-10065,1,0,0
+tilt,106140458,106140563,1,106139889,104687,106140443,10342,52778,0,-3049,-26191,54176,54304,54176,1,0,0
+tilt,106145448,106145513,2,106144879,104692,106145411,10344,-14451,0,9145,-9222,-9640,-10065,-9640,1,0,0
+tilt,106150556,106150661,1,106149869,104697,106150429,10343,52778,-1570,-2947,-22748,54072,54176,54072,1,0,0
+tilt,106155426,106155491,2,106154859,104702,106155409,10345,-14451,-1570,9249,3555,-9325,-9640,-9325,1,0,0
+tilt,106160533,106160639,1,106159848,104707,106160419,10344,52778,-1570,-2514,-26310,54039,54072,54039,1,0,0
+tilt,106165550,106165615,2,106164839,104712,106165437,10346,-14451,-3141,9234,15294,-9123,-9325,-9123,1,0,0
+
+================ FRAME 000115 SUMMARY t=114211ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.42/1.24/0.93
+[MOTOR] Y#1 pos=-0.04444rad(-2.55deg) age=4ms | R#8 pos=0.05089rad(2.92deg) age=1ms | P#2 pos=-0.01696rad(-0.97deg) age=6ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=128/128 err=0/0
+================ END FRAME 000115 ================
+tilt,106170538,106170644,1,106169828,104717,106170442,10345,52778,-3141,-1862,-30495,54068,54039,54068,1,0,0
+tilt,106175528,106175592,2,106174818,104722,106175400,10347,-14451,0,9509,14234,-8897,-9123,-8897,1,0,0
+tilt,106180524,106180630,1,106179808,104727,106180436,10346,52778,-3141,-1227,-22130,54098,54068,54098,1,0,0
+tilt,106185524,106185589,2,106184798,104732,106185400,10348,-14451,0,9330,14228,-8807,-8897,-8807,1,0,0
+tilt,106190521,106190627,1,106189788,104737,106190430,10347,52778,0,-349,-21156,54175,54098,54175,1,0,0
+tilt,106195510,106195575,2,106194778,104742,106195397,10349,-14451,0,8940,21723,-8878,-8807,-8878,1,0,0
+tilt,106200500,106200606,1,106199767,104747,106200386,10348,52778,-3141,476,-24440,54249,54175,54249,1,0,0
+tilt,106205489,106205554,2,106204757,104752,106205359,10350,-14451,0,8544,17386,-9057,-8878,-9057,1,0,0
+tilt,106210474,106210580,1,106209747,104757,106210373,10349,52778,1570,1268,-10605,54310,54249,54310,1,0,0
+tilt,106215463,106215528,2,106214737,104762,106215353,10351,-14451,0,8048,14192,-9340,-9057,-9340,1,0,0
+tilt,106220449,106220555,1,106219727,104767,106220363,10350,52778,0,1943,-4378,54344,54310,54344,1,0,0
+tilt,106225436,106225501,2,106224718,104772,106225318,10352,-14451,0,7516,14158,-9706,-9340,-9706,1,0,0
+tilt,106230422,106230528,1,106229706,104777,106230322,10351,52778,0,2478,-367,54344,54344,54344,1,0,0
+tilt,106235409,106235474,2,106234696,104782,106235280,10353,-14451,0,7083,-7160,-10087,-9706,-10087,1,0,0
+tilt,106240514,106240620,1,106239686,104787,106240414,10352,52778,0,2853,3788,54312,54344,54312,1,0,0
+tilt,106245509,106245574,2,106244677,104792,106245379,10354,-14451,0,6835,-10390,-10425,-10087,-10425,1,0,0
+tilt,106250506,106250612,1,106249666,104797,106250401,10353,52778,0,3085,10103,54255,54312,54255,1,0,0
+tilt,106255503,106255568,2,106254656,104802,106255375,10355,-14451,0,6703,-11482,-10692,-10425,-10692,1,0,0
+tilt,106260499,106260604,1,106259646,104807,106260392,10354,52778,0,3100,11091,54163,54255,54163,1,0,0
+tilt,106265496,106265561,2,106264636,104812,106265372,10356,-14451,0,6679,-11491,-10878,-10692,-10878,1,0,0
+tilt,106270488,106270593,1,106269625,104817,106270379,10355,52778,0,2969,20677,54053,54163,54053,1,0,0
+tilt,106275474,106275539,2,106274616,104822,106275364,10357,-14451,0,6874,-19070,-10935,-10878,-10935,1,0,0
+tilt,106280460,106280565,1,106279605,104827,106280370,10356,52778,0,2791,17379,53952,54053,53952,1,0,0
+tilt,106285446,106285511,2,106284595,104832,106285333,10358,-14451,-3141,7117,-13706,-10893,-10935,-10893,1,0,0
+tilt,106290431,106290536,1,106289585,104837,106290326,10357,52778,0,2567,13097,53873,53952,53873,1,0,0
+tilt,106295417,106295482,2,106294575,104842,106295297,10359,-14451,0,7393,-6145,-10776,-10893,-10776,1,0,0
+tilt,106300403,106300524,1,106299565,104847,106300317,10358,52778,0,2241,18271,53800,53873,53800,1,0,0
+tilt,106305533,106305623,2,106304555,104852,106305396,10360,-14451,0,7639,4428,-10618,-10776,-10618,1,0,0
+tilt,106310526,106310657,1,106309544,104857,106310408,10359,52778,0,1806,2626,53723,53800,53723,1,0,0
+tilt,106315525,106315614,2,106314534,104862,106315431,10361,-14451,-6283,7751,15116,-10481,-10618,-10481,1,0,0
+tilt,106320520,106320650,1,106319524,104867,106320406,10360,52778,0,1383,349,53664,53723,53664,1,0,0
+tilt,106325542,106325607,2,106324514,104872,106325390,10362,-14451,0,8181,2344,-10241,-10481,-10241,1,0,0
+tilt,106330538,106330644,1,106329504,104877,106330388,10361,52778,-1570,876,-9935,53604,53664,53604,1,0,0
+tilt,106335385,106335450,2,106334494,104882,106335359,10363,-14451,0,8391,7699,-10016,-10241,-10016,1,0,0
+tilt,106340514,106340620,1,106339483,104887,106340380,10362,52778,0,401,-15579,53557,53604,53557,1,0,0
+tilt,106345356,106345421,2,106344474,104892,106345316,10364,-14451,-6283,8133,24805,-9955,-10016,-9955,1,0,0
+tilt,106350452,106350582,1,106349463,104897,106350337,10363,52778,-1570,144,-15406,53572,53557,53572,1,0,0
+tilt,106355308,106355373,2,106354453,104902,106355282,10365,-14451,-3141,8183,8761,-9892,-9955,-9892,1,0,0
+tilt,106360571,106360676,1,106360441,104908,106360395,10364,52778,0,-216,-16125,53580,53572,53580,1,0,0
+tilt,106365380,106365470,2,106364433,104912,106365342,10366,-14451,0,8057,7752,-9892,-9892,-9892,1,0,0
+tilt,106370366,106370497,1,106369423,104917,106370354,10365,52778,1570,-329,-17363,53640,53580,53640,1,0,0
+tilt,106375359,106375449,2,106374413,104922,106375336,10367,-14451,0,7764,-717,-9987,-9892,-9987,1,0,0
+tilt,106380525,106380631,1,106380401,104928,106380346,10366,52778,0,-321,-17135,53737,53640,53737,1,0,0
+tilt,106385357,106385447,2,106384392,104932,106385330,10368,-14451,0,7677,3556,-10080,-9987,-10080,1,0,0
+tilt,106390512,106390617,1,106390380,104938,106390335,10367,52778,0,-118,-17009,53882,53737,53882,1,0,0
+tilt,106395332,106395422,2,106394372,104942,106395293,10369,-14451,0,7884,-5983,-10070,-10080,-10070,1,0,0
+tilt,106400484,106400590,1,106400360,104948,106400324,10368,52778,0,281,-7152,54078,53882,54078,1,0,0
+tilt,106405475,106405540,2,106405350,104953,106405419,10370,-14451,0,8091,7906,-9999,-10070,-9999,1,0,0
+tilt,106410462,106410568,1,106410340,104958,106410445,10369,52778,-3141,769,-9318,54296,54078,54296,1,0,0
+tilt,106415453,106415517,2,106415329,104963,106415384,10371,-14451,-1570,8141,12192,-9937,-9999,-9937,1,0,0
+tilt,106420435,106420540,1,106420319,104968,106420406,10370,52778,0,1249,7995,54509,54296,54509,1,0,0
+tilt,106425417,106425482,2,106425309,104973,106425378,10372,-14451,0,8335,-9091,-9824,-9937,-9824,1,0,0
+tilt,106430513,106430618,1,106430299,104978,106430367,10371,52778,-1570,1588,10898,54671,54509,54671,1,0,0
+tilt,106435336,106435400,2,106434291,104982,106435319,10373,-14451,-1570,8227,5837,-9789,-9824,-9789,1,0,0
+tilt,106440445,106440550,1,106440279,104988,106440422,10372,52778,3141,1883,6520,54799,54671,54799,1,0,0
+tilt,106445426,106445491,2,106445269,104993,106445378,10374,-14451,-1570,8014,15410,-9840,-9789,-9840,1,0,0
+tilt,106450414,106450519,1,106450258,104998,106450381,10373,52778,0,2033,6949,54876,54799,54876,1,0,0
+tilt,106455404,106455468,2,106455248,105003,106455341,10375,-14451,0,7894,-8083,-9906,-9840,-9906,1,0,0
+tilt,106460390,106460496,1,106460238,105008,106460370,10374,52778,0,2081,9949,54912,54876,54912,1,0,0
+tilt,106465378,106465442,2,106465228,105013,106465336,10376,-14451,0,7589,-16583,-10049,-9906,-10049,1,0,0
+tilt,106470359,106470464,1,106470218,105018,106470327,10375,52778,0,2117,-4043,54936,54912,54936,1,0,0
+tilt,106475341,106475406,2,106475208,105023,106475300,10377,-14451,0,7568,-1723,-10156,-10049,-10156,1,0,0
+tilt,106480441,106480546,1,106480198,105028,106480420,10376,52778,0,2300,-2013,54999,54936,54999,1,0,0
+TRACE end
+
+================ FRAME 000116 SUMMARY t=114562ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.42/1.24/0.94
+[MOTOR] Y#1 pos=-0.04482rad(-2.57deg) age=15ms | R#8 pos=0.05089rad(2.92deg) age=2ms | P#2 pos=-0.01696rad(-0.97deg) age=7ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=129/129 err=0/0
+================ END FRAME 000116 ================
+
+================ FRAME 000117 SUMMARY t=115562ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.40/1.25/0.94
+[MOTOR] Y#1 pos=-0.04521rad(-2.59deg) age=15ms | R#8 pos=0.05089rad(2.92deg) age=2ms | P#2 pos=-0.01696rad(-0.97deg) age=7ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=130/130 err=0/0
+================ END FRAME 000117 ================
+
+================ FRAME 000118 SUMMARY t=116562ms ================
+[SYS] state=MANUAL run_ready=NO | run_block=NONE input=NONE coords=OK | fault=NONE stop_reason=NONE recovery=NONE
+[IMU] READY samples=2000/2000 | still=0ms learn=OFF | T=27.50C RPY_deg=-0.42/1.25/0.96
+[MOTOR] Y#1 pos=-0.04482rad(-2.57deg) age=15ms | R#8 pos=0.05089rad(2.92deg) age=2ms | P#2 pos=-0.01696rad(-0.97deg) age=7ms | hold=OFF pending=NONE
+[DIAG] static_resets=1 last_static_event=LEARNING_DISABLED | retry_Y/R/P=0/0/0 imu_err=0 run_wait=15 log_drop=0
+[LED] state=MANUAL init=OK send=OK tx=131/131 err=0/0
+================ END FRAME 000118 ================

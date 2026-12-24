@@ -68,6 +68,10 @@ void gimbal_trace_start_vibration(void);
 void gimbal_trace_start_yaw(void);
 /** @brief 累计三轴外环统计，逐次保留最近的 ROLL 和 PITCH 提交、误差与反馈，退出增稳后停采 */
 void gimbal_trace_start_tilt(void);
+#ifdef GIMBAL_MPC_BENCH
+/** @brief 标记一次台架试验，角度 rad，已录到前段才接受，保留标记后 2.5 s */
+bool gimbal_trace_trial(uint32_t us, GimbalAxis axis, float initial, float from, float target);
+#endif
 /** @brief 开启高擎专用窗口，ops 在整个窗口内有效 */
 void gimbal_trace_start_ht(const GimbalTraceOps* ops, uint32_t now_us);
 /** @brief 前台观察首次硬件取消，保留触发前后事件后停采，仍由 freeze 请求导出，ops 在整个窗口内有效 */
