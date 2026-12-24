@@ -1,4 +1,4 @@
-"""从 EIDE 的 R26 参数派生独立台架构建，只构建，不连接设备"""
+"""从 EIDE 手动启动参数派生独立台架构建，只构建，不连接设备"""
 
 import argparse
 import json
@@ -8,6 +8,8 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+ROLL_BLEND = "GIMBAL_ROLL_BLEND_BENCH"
+ROLL_TRACKING = "GIMBAL_ROLL_TRACKING_BENCH"
 
 
 def build():
@@ -41,15 +43,19 @@ def build():
         parser.error("关节辨识版不能同时启用载荷角预设或 MPC 输出")
     os.chdir(ROOT)
     cfg = json.loads((Path("build") / args.source / "builder.params").read_text(encoding="utf-8-sig"))
+    # 先还原共用的手动启动配置，再按命令行选择横滚控制器，缺一项或重复的配置仍由下方校验拒绝
+    if ROLL_BLEND in cfg["defines"] and ROLL_TRACKING in cfg["defines"]:
+        cfg["defines"].remove(ROLL_BLEND)
+        cfg["defines"].remove(ROLL_TRACKING)
     required = {"GIMBAL_MANUAL_BENCH", "GIMBAL_HT_FEEDBACK_PERIOD_MS=10u", "GIMBAL_ROLL_DAMPING_BENCH",
                 "GIMBAL_YAW_STIFFNESS_BENCH", "GIMBAL_HT_SPEED_314_BENCH", "GIMBAL_YAW_DAMPING_BENCH",
                 "GIMBAL_HT_RESPONSE_BENCH", "STM32H723xx"}
     if (Path(cfg["rootDir"]).resolve() != ROOT or not required.issubset(cfg["defines"]) or
             any(x.startswith(("GIMBAL_MPC_", "GIMBAL_BENCH_", "GIMBAL_ROLL_BUDGET_US",
                               "GIMBAL_ROLL_NOTCH", "GIMBAL_ROLL_RATE_DAMPING", "GIMBAL_ROLL_IDENTIFY",
-                              "GIMBAL_ROLL_FOLLOW", "GIMBAL_ROLL_COMPARE", "GIMBAL_ROLL_BLEND_BENCH",
-                              "GIMBAL_ROLL_TRACKING_BENCH", "GIMBAL_ROLL_BASELINE", "GIMBAL_ROLL_HOST")) for x in cfg["defines"])):
-        raise ValueError("需要本仓库的 R26 手动启动 EIDE 参数，先重新构建所选配置")
+                              "GIMBAL_ROLL_FOLLOW", "GIMBAL_ROLL_COMPARE", ROLL_BLEND, ROLL_TRACKING,
+                              "GIMBAL_ROLL_BASELINE", "GIMBAL_ROLL_HOST")) for x in cfg["defines"])):
+        raise ValueError("需要本仓库的手动启动 EIDE 参数，先重新构建所选配置")
     out = Path("build") / ("RollCompare" if args.compare else "MpcFollow" if args.follow else "MpcBench")
     if standalone:
         out = Path("build") / (("RollTracking" if args.roll_tracking else "RollBlend") + args.source)
@@ -59,9 +65,9 @@ def build():
                       ExecutableName=str(out.resolve() / cfg["name"]))
     cfg["options"].update(beforeBuildTasks=[], afterBuildTasks=[])
     if standalone:
-        cfg["defines"].append("GIMBAL_ROLL_BLEND_BENCH")
+        cfg["defines"].append(ROLL_BLEND)
         if args.roll_tracking:
-            cfg["defines"].append("GIMBAL_ROLL_TRACKING_BENCH")
+            cfg["defines"].append(ROLL_TRACKING)
     else:
         cfg["defines"].extend(["GIMBAL_MPC_BENCH", f"GIMBAL_BENCH_ROLL_DEG={args.roll_deg}",
                                f"GIMBAL_BENCH_PITCH_DEG={args.pitch_deg}", f"GIMBAL_BENCH_YAW_DEG={args.yaw_deg}"])
