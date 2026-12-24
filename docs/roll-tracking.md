@@ -1,8 +1,31 @@
 # ROLL 跟随延迟与抑振对照
 
-**RollTracking 仅完成离线验证**，EIDE 默认保留 `ac491eb`，没有改动 PITCH、YAW 控制参数或 PA15 行为
+**RollTracking 抑振版是 EIDE 的默认手动启动版**，PITCH、YAW 控制参数和 PA15 行为与低增益版 `ac491eb` 相同
 
-在标称模型中，RollTracking 的 1 Hz 补偿延迟接近 R26，单轴超调低于 `ac491eb`，但早期仍有回落，三轴组合也有反向峰值增加的个例，不能据此认定实机已消除振荡
+## 默认构建与实测固件
+
+[Debug 和 Release](../.eide/eide.yml) 均在手动配置上启用 `GIMBAL_ROLL_BLEND_BENCH` 和 `GIMBAL_ROLL_TRACKING_BENCH`，不编入 MPC、LQR 或台架位置预设，启动日志含 `roll=RollTracking` 和 `GIMBAL MANUAL BENCH; wait for PA15`
+
+2026 年 12 月 23 日的两轮实测使用同一份 `de913a4` 的 `build/RollTrackingRelease/robot.elf`，烧录校验通过，退出码为 0
+
+| 产物 | 同一工作区使用 Arm GNU Toolchain 14.3.Rel1 复建的 SHA-256 |
+| --- | --- |
+| Debug 和 Release 的 `robot.elf`，与烧录记录一致 | `09968637fcd9a0a146135125764efb93d23bf14baf9ab9cc1157b0dafddf9dea` |
+| Debug 和 Release 的 `robot.hex`，与留存 HEX 一致 | `1ae475f2e99a5da6dc13f4d7be57993fb73294155fdde92b5cab844c562c3d82` |
+
+ELF 含调试信息，工作区路径或工具链变化可能影响文件散列
+
+## 两轮实测
+
+- 底座运动试验接管 85.84 s，共 850 帧，侧倾段的横滚补偿延迟估计约 35 ms，末段未见持续振荡
+- 平台受力试验持续 29.68 s，共 293 帧，三轴均在撤力后自行回稳，横滚第二次回摆的连续三个 1 s 窗口内峰峰值依次为 1.86°、1.11°、0.68°
+- 两轮共 1,143 个横滚编码器快照与独立 CAN 记录吻合，姿态来自板载 IMU，未独立测量绝对角度、外力矩或撤力时刻
+
+实测只覆盖这两轮动作，部分三轴组合仿真中仍有反向峰值增加的个例
+
+## 离线对照
+
+在标称模型中，RollTracking 的 1 Hz 补偿延迟接近 R26，单轴超调低于 `ac491eb`，但初次接近目标后仍有回落
 
 ![横滚阶跃的首段与后段、不同频率下的补偿延迟和载荷偏差](data/roll-tracking.png)
 
@@ -86,11 +109,11 @@ python tools/check_roll_tracking.py
 python tools/plot_roll_tracking.py build/roll-tracking docs/data/roll-tracking.png
 ```
 
-已有本机 EIDE 手动版构建参数时，以下命令分别输出到 `build/RollTrackingDebug` 与 `build/RollTrackingRelease`，启动标识包含 `roll=RollTracking`，不编入 MPC、LQR 或台架目标预设
+日常使用 EIDE 的 Debug 或 Release 即可，以下命令仅用于复现原先的独立构建目录 `build/RollTrackingDebug` 和 `build/RollTrackingRelease`
 
 ```powershell
 python tools/build_mpc.py --source Debug --roll-tracking
 python tools/build_mpc.py --source Release --roll-tracking
 ```
 
-两份候选 HEX 一致，默认 Debug 和 Release 的 HEX 各自与 `ac491eb` 一致，尚未测量候选版在主控上的实际执行时间和带载表现
+独立构建脚本先移除默认的两项横滚宏，再按命令行选择控制器，因此 RollBlend 和 MPC、LQR 对照台架均不会继承 RollTracking

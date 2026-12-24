@@ -6,7 +6,7 @@
 
 [三轴开源方案复现与本机对照](open-gimbal.md) 包含 GimbalSim、Simulink、OpenBGC 和 YunTai 的测试范围，以及有条件重试在实录扰动和随机模型上的结果
 
-常规 EIDE Debug 和 Release 仍为 R26 手动启动，PA15 接管时锁定当前姿态，独立构建 `MpcBench` 提供 ROLL 的 R26、旁路和 MPC 三种选择，YAW 与 PITCH 沿用原设置
+EIDE Debug 和 Release 默认使用 [RollTracking 手动启动版](roll-tracking.md)，PA15 接管时锁定当前姿态，独立构建 `MpcBench` 提供 ROLL 的 R26、旁路和 MPC 三种选择，YAW 与 PITCH 沿用原设置
 
 独立镜像 `MpcFollow` 仅改变 B 模式的 ROLL，三轴同时运行时仍需考虑姿态耦合，见[第三版三轴闭环对照](#第三版三轴闭环对照)、[首版动态接管与指令滞后](#动态接管与指令滞后) 和[台架编译](#单独构建和模式选择)，以下 +1° 定位记录对应原阻尼版
 
