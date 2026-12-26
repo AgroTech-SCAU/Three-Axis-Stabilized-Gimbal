@@ -150,6 +150,22 @@ def speed_model(data, masks, error, motor, tau_ms):
     data["speed_model"] = dict(fit=source, tau_ms=float(tau_ms), windows=windows)
 
 
+def speed_groups(mask, rate, error):
+    """沿用两轮数据的分组边界，速度来自关节角差分，没有底座独立测速"""
+    speed = np.abs(rate[mask])
+    deviation = error[mask]
+    groups = []
+    for low in (0, 20, 40, 60, 80):
+        high = low + 20 if low < 80 else None
+        sel = speed >= low
+        if high is not None:
+            sel &= speed < high
+        if sel.any():
+            groups.append(dict(low_dps=low, high_dps=high, n=int(sel.sum()),
+                               mean_dps=float(speed[sel].mean()), rms_deg=rms(deviation[sel])))
+    return groups
+
+
 def analyze(path, windows=None, can=None, tau_ms=None):
     rows, totals, digest, start, duration, t, imu, motors = load_run(path)
     if windows is None:
@@ -179,6 +195,7 @@ def analyze(path, windows=None, can=None, tau_ms=None):
         qt = t - motor[:, 4]*.001
         if np.any(np.diff(qt) <= 0):
             raise ValueError(f"{axis} 反馈时标倒退或重复")
+        rate = np.gradient(joint, qt)
         result = dict(reference_deg=reference, raw_tail_peak_deg=float(np.abs(error[tail]).max()),
                       board=totals[axis], motion={})
         if axis != "YAW":
@@ -193,7 +210,7 @@ def analyze(path, windows=None, can=None, tau_ms=None):
             peak = np.flatnonzero(mask)[np.argmax(abs(error[mask]))]
             result["motion"][name] = dict(ranges_s=windows[name], n=int(mask.sum()), rms_deg=rms(error[mask]),
                                           peak_deg=float(abs(error[peak])), peak_s=float(t[peak]),
-                                          peak_joint_dps=float(np.gradient(joint, qt)[peak]),
+                                          peak_joint_dps=float(rate[peak]), speed_groups=speed_groups(mask, rate, error),
                                           joint_rms_dps=rms(speed))
         report["axes"][axis] = result
     return report
