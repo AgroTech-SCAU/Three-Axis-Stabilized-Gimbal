@@ -948,7 +948,9 @@ static float gimbal_tilt_lead(const GimbalControl* state, const GimbalControlCon
     float velocity = (joint - motion) / dt;
     next->velocity = velocity;
     /* 关节位移占优且每 10 ms 超过约两个编码器码才累计，避免把停后的载荷摆动计作底座运动 */
-    bool following = fabsf(velocity) > 0.1257f && fabsf(joint) > fabsf(motion);
+    const float motion_rate = 0.1257f;
+    float margin = fabsf(joint) - fabsf(motion);
+    bool following = fabsf(velocity) > motion_rate && margin > 0.0f;
     float credit = following ? dt : -0.25f * dt;
     next->motion_s = gimbal_clamp(old->motion_s + credit, 0.0f, 0.85f);
     if(next->motion_s <= 0.75f || velocity * old->velocity <= 0.0f || velocity * axis->error <= 0.0f) return 0.0f;
@@ -957,6 +959,8 @@ static float gimbal_tilt_lead(const GimbalControl* state, const GimbalControlCon
     weight *= gimbal_clamp(fabsf(axis->error) / tuning->deadband - 1.0f, 0.0f, 1.0f);
     if(i == GIMBAL_AXIS_ROLL) {
         if(velocity * joint <= 0.0f) return 0.0f;
+        /* 已经在跟随时也要逐拍核对，避免等到窄带能量积累后才退出 */
+        weight *= gimbal_clamp(margin / (motion_rate * dt), 0.0f, 1.0f);
         weight *= 1.0f - fminf(1.0f, state->tracking.weight * config->tracking.blend_gain);
     }
     /* 取同向两拍中较慢的一拍，补偿不越过当前几何目标，后续仍执行原始位置和速度限制 */

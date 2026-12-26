@@ -221,7 +221,7 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .command_speed = HT_CONTROL_SPEED,
                     .goal_filter_s = HT_ROLL_GOAL_FILTER_S,
 #ifdef GIMBAL_TILT_LEAD_BENCH
-                    .lead_s = 0.017f,
+                    .lead_s = 0.019f,
                     .lead_rate = 0.75f,
 #endif
                     .period_us = 10000u,
