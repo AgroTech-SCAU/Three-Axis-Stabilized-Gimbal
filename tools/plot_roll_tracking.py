@@ -14,6 +14,7 @@ def main():
     parser.add_argument("figure", type=Path)
     args = parser.parse_args()
     scores = json.loads((args.folder/"metrics.json").read_text(encoding="utf-8"))
+    profile = scores.get("profile", "RollTracking")
     fig, axes = plt.subplots(2, 2, figsize=(14, 8.6))
     fig.subplots_adjust(left=.082, right=.963, top=.773, bottom=.15, wspace=.23, hspace=.64)
     fig.text(.048, .924, "ROLL 跟随与停后回摆", fontsize=24, weight="bold")
@@ -38,7 +39,7 @@ def main():
         ax.set_xticks([.5, 1., 1.5, 2.])
         ax.set_ylim(bottom=0.)
     for tag, label, color, style in (("r26", "R26", RUST, "--"), ("ac491eb", "ac491eb", BLUE, "-."),
-                                      ("tracking", "RollTracking", CYAN, "-")):
+                                      ("tracking", profile, CYAN, "-")):
         folder = args.folder/tag
         t, load = np.loadtxt(folder/"step.csv", delimiter=",", skiprows=1, usecols=(0, 1)).T
         hz, delay, error = np.loadtxt(folder/"sine.csv", delimiter=",", skiprows=1, usecols=(0, 1, 3)).T
@@ -50,7 +51,7 @@ def main():
     fig.legend(*start.get_legend_handles_labels(), loc="upper right", ncol=3, bbox_to_anchor=(.974, .967),
                frameon=False, handlelength=2.6, columnspacing=1.8)
     note = "   /   ".join(f"{label}   {scores[key]['t90_ms']:.1f} ms"
-                          for key, label in (("r26", "R26"), ("ac491eb", "ac491eb"), ("tracking", "RollTracking")))
+                          for key, label in (("r26", "R26"), ("ac491eb", "ac491eb"), ("tracking", profile)))
     fig.text(.05, .043, "首次到达目标的 90%     " + note + "       绿色区间为目标 ±0.5°", color=MUTED)
     fig.savefig(args.figure, dpi=155, facecolor="white")
     plt.close(fig)

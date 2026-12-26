@@ -1,6 +1,7 @@
 """用相同输入比较 ROLL 闭环，所有试次只在主机内存中运行"""
 
 import argparse
+import csv
 import ctypes as ct
 import itertools
 import json
@@ -14,6 +15,8 @@ from roll_mpc import PERIOD, ROOT, STEP as MAX_STEP, identify as fit_servo, segm
 from roll_oscillation import FINAL, STEP, harmonic, samples, summary
 from roll_response import closed_loop, controller, identify, shift_mode, step_scores
 from roll_trials import table
+
+SEEDS = ((20261227, 128), (46192, 128), (217803, 256), (748719, 128))
 
 
 def replay_axes(controllers):
@@ -91,8 +94,13 @@ def burst(angle, hz):
 def tracking(dll, plant, folder):
     step = closed_loop(dll, plant)
     score = step_scores(step)
-    outside = np.flatnonzero(abs(step["y"]-5.) > .5)
-    score["settle_ms"] = int(outside[-1]+1)*10 if outside[-1] < 550 else None
+    # 工程对照沿用 ±0.5°，另算给定值的 2%，尾帧还在带外时无调节时间
+    for key, width in (("settle_ms", .5), ("settle_2pct_ms", .1)):
+        outside = np.flatnonzero(abs(step["y"]-5.) > width)
+        first = int(outside[-1]+1) if len(outside) else 0
+        score[key] = first*10 if first < len(step["y"]) else None
+    first10 = np.interp(.5, np.maximum.accumulate(step["y"]), step["t"])
+    score["rise_ms"] = None if score["t90_ms"] is None else score["t90_ms"]-1000*first10
     score["full_overshoot_deg"] = max(0., max(step["y"])-5.)
     score["min_100_to_200ms_deg"] = min(step["y"][10:21])
     score["iae_500ms_deg_s"] = float(np.sum(abs(step["y"][:50]-5.))*PERIOD)
@@ -109,7 +117,8 @@ def tracking(dll, plant, folder):
         fit = np.exp(-1j*phase[200:])
         response = (-s["q"][200:] @ fit)/(base[200:] @ fit)
         sine.append(dict(hz=hz, lag_ms=-1000*np.angle(response)/(2*np.pi*hz),
-                         gain=abs(response), rms=np.sqrt(np.mean(s["y"][200:]**2))))
+                         gain=abs(response), rms=np.sqrt(np.mean(s["y"][200:]**2)),
+                         phase_deg=np.rad2deg(np.angle(response))))
     table(folder/"sine.csv", sine)
     score["lag_1hz_ms"] = sine[1]["lag_ms"]
     score["lag_2hz_ms"] = sine[-1]["lag_ms"]
@@ -202,12 +211,17 @@ def refits(controllers, folder):
     return {tag: max(r[tag+"_tail"] for r in rows) for tag in controllers}
 
 
-def hold_sensitivity(before, after, plant, folder):
+def hold_sensitivity(before, after, plant, folder, holdout=False):
     """0 到 4 码仅为假设的执行端间隙，不能把四码跟踪差直接认作回差"""
     rows = []
-    for angle in (-5, -3, -1, 1, 3, 5):
-        for name, base in (("step", None), ("ramp", motion(angle, 20, False)),
-                           ("burst", burst(angle, 3.4)), ("sine", burst(angle, 1.))):
+    angles = (-4, -2, 2, 4) if holdout else (-5, -3, -1, 1, 3, 5)
+    for angle in angles:
+        if holdout:
+            cases = [(f"ramp_{n}ticks", motion(angle, n, False), n) for n in (10, 30, 50)]
+        else:
+            cases = [("step", None, 0), ("ramp", motion(angle, 20, False), 20),
+                     ("burst", burst(angle, 3.4), 400), ("sine", burst(angle, 1.), 400)]
+        for name, base, stop in cases:
             target = angle if base is None else 0.
             seconds = 6. if base is None else len(base)*PERIOD
             for gap in range(5):
@@ -216,10 +230,12 @@ def hold_sensitivity(before, after, plant, folder):
                     y = closed_loop(dll, plant, step=target, base=base, seconds=seconds, play_codes=gap)["y"]
                     row[tag+"_error"] = np.abs(y[-200:]-target).max()
                     row[tag+"_pp"] = np.ptp(y[-100:])
+                    if holdout:
+                        row[tag+"_reverse"] = max(0., -np.min(np.sign(angle)*y[stop:stop+100]))
                 rows.append(row)
-    table(folder/"hold.csv", rows)
+    table(folder/("holdout.csv" if holdout else "hold.csv"), rows)
     summary = {}
-    for key in ("error", "pp"):
+    for key in (("error", "pp", "reverse") if holdout else ("error", "pp")):
         diff = np.array([r["candidate_"+key]-r["reference_"+key] for r in rows])
         summary[key] = dict(n=len(rows), better=int(sum(diff < -1e-6)), worse=int(sum(diff > 1e-6)),
                             max_increase=float(diff.max()), reference_max=max(r["reference_"+key] for r in rows),
@@ -279,6 +295,45 @@ def combined(controllers, folder, seed, count):
     return results
 
 
+def paired(reference, candidate):
+    """仅比较同一工况，不允许某版中断后缩减分母"""
+    summary = {}
+
+    def compare(name, count, keys, fields):
+        def read(folder):
+            with (folder/name).open(encoding="utf-8-sig") as f:
+                rows = list(csv.DictReader(f))
+            index = {tuple(r[k] for k in keys.split()): r for r in rows}
+            require(len(index) == len(rows) == count, f"{name} 样本数不符或重复")
+            return index
+
+        before, after = read(reference), read(candidate)
+        require(before.keys() == after.keys(), f"{name} 输入条件不同")
+        if name.startswith("combined-"):
+            for row in (*before.values(), *after.values()):
+                require(row["tracking_status"] == row["tracking_extended_status"] == "0",
+                        f"{name} 存在中断 {row['motion']} {row['sample']}")
+        stats = {}
+        for field in fields.split():
+            diff = np.array([float(after[k][field])-float(before[k][field]) for k in before])
+            require(np.isfinite(diff).all(), f"{name} {field} 非有限")
+            worst = int(diff.argmax())
+            stats[field] = dict(worse=int(sum(diff > 1e-6)), better=int(sum(diff < -1e-6)),
+                                max_delta=diff[worst], case=list(before)[worst])
+        summary[name] = dict(n=count, changes=stats)
+
+    compare("tracking/moves.csv", 78, "abrupt angle duration_ms", "rms reverse tail")
+    compare("tracking/sine.csv", 4, "hz", "lag_ms rms")
+    compare("sensitivity.csv", 180, "factor angle delay_ms fusion", "tracking_over tracking_full_over tracking_tail")
+    compare("bursts.csv", 52, "angle hz", "tracking_tail")
+    compare("refits.csv", 15, "end_s taps", "tracking_tail")
+    compare("restart.csv", 12, "first_deg hz angle", "t90_ms reverse tail")
+    for seed, count in SEEDS:
+        compare(f"combined-{seed}.csv", 2*count, "motion sample seed abrupt hz radius delay gyro_ms",
+                "tracking_roll_rms tracking_roll_reverse tracking_roll_tail tracking_pp_3_to_12s")
+    return summary
+
+
 def check_regression(scores):
     """标称和单轴逐项比较，三轴统计保留逐对反例，不以均值代替每例结果"""
     new, old = scores["tracking"], scores["ac491eb"]
@@ -293,6 +348,18 @@ def check_regression(scores):
     require(not scores["moves"]["rms_increased"] and not scores["moves"]["reverse_increased"], "单轴跟随或停后反向峰值退化")
     require(max(sweeps["step_max_tail"], sweeps["burst_max_tail"], scores["refit_max_tail"]["tracking"]) < .5,
             "单轴残振峰峰值超出 0.5° 观察线")
+    if "paired" in scores:
+        for name, group in scores["paired"].items():
+            for field, stats in group["changes"].items():
+                require(not stats["worse"], f"相对实测版退化 {name} {field} {stats}")
+        hold = scores["hold"]
+        require(hold["error"]["better"] and not (hold["error"]["worse"] or hold["pp"]["worse"]),
+                "保持偏差未改善或残振增加")
+        holdout = scores["holdout"]
+        require(not (holdout["error"]["worse"] or holdout["reverse"]["worse"]),
+                "额外运动的保持偏差或停后反向峰值增加")
+        if holdout["pp"]["worse"]:
+            print("额外运动出现末秒峰峰值增加，保留反例并继续使用原默认配置", holdout["pp"])
     for seed, groups in scores.items():
         if not seed.isdigit():
             continue
@@ -309,15 +376,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT/"build"/"roll-tracking")
     parser.add_argument("--settle", action="store_true", help="单独评估横滚静态补偿，需指定独立输出目录")
+    parser.add_argument("--reference", type=Path, help="未启用 --settle 时的 RollTracking 对照目录")
     args = parser.parse_args()
     # 只切横滚控制器，三轴仿真统一使用 ac491eb 的 YAW MIT 编码 Kp 16、Kd 40
     profiles = {"r26": ("GIMBAL_ROLL_BASELINE",), "ac491eb": (),
                 "tracking": ("GIMBAL_ROLL_BLEND_BENCH", "GIMBAL_ROLL_TRACKING_BENCH")}
     if args.settle:
-        if args.out.resolve() == (ROOT/"build"/"roll-tracking").resolve():
-            parser.error("请用 --out 指定候选结果目录，保留默认实测版对照")
+        if not args.reference or args.out.resolve() in (args.reference.resolve(), (ROOT/"build"/"roll-tracking").resolve()):
+            parser.error("请用 --reference 和 --out 分开指定实测版与候选结果目录")
+        prior = json.loads((args.reference/"metrics.json").read_text(encoding="utf-8"))
+        if prior.get("profile") != "RollTracking":
+            parser.error("请先用当前工具重新生成 RollTracking 对照")
+        check_regression(prior)
         reference = controller(args.out/"reference", "GIMBAL_HOST_YAW_KD_CODE=40", *profiles["tracking"])
         profiles["tracking"] += ("GIMBAL_ROLL_SETTLE_BENCH",)
+    elif args.reference:
+        parser.error("--reference 只用于 --settle 对照")
     controllers = {tag: controller(args.out/tag, "GIMBAL_HOST_YAW_KD_CODE=40", *flags)
                    for tag, flags in profiles.items()}
     recorded = replay_axes(controllers)
@@ -327,13 +401,16 @@ def main():
     scores["profile"] = "RollSettle" if args.settle else "RollTracking"
     if args.settle:
         scores["hold"] = hold_sensitivity(reference, controllers["tracking"], plant, args.out)
+        scores["holdout"] = hold_sensitivity(reference, controllers["tracking"], plant, args.out, holdout=True)
     scores["recorded"] = recorded
     scores["moves"] = compare_moves(args.out)
     scores["restart"] = restart(controllers["tracking"], plant, args.out)
     scores["sweeps"] = sweeps(controllers, plant, args.out)
     scores["refit_max_tail"] = refits(controllers, args.out)
-    for seed, count in ((20261227, 128), (46192, 128), (217803, 256), (748719, 128)):
+    for seed, count in SEEDS:
         scores[str(seed)] = combined(controllers, args.out, seed, count)
+    if args.settle:
+        scores["paired"] = paired(args.reference, args.out)
     text = json.dumps(scores, indent=2, allow_nan=False)
     (args.out/"metrics.json").write_text(text+"\n", encoding="utf-8")
     print(text)
