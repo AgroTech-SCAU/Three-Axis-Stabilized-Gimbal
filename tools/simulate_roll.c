@@ -125,6 +125,38 @@ void roll_host_ablate(int use_blend, int use_tuning) {
 }
 #endif
 
+/* 两轴同步的固定输入回放，三列姿态和三列关节角按 Y/R/P 排列，附加三列机体系角速率 */
+int tilt_host_sample(uint32_t us, uint32_t age, int start, int cancelled, const float row[9], float out[8]) {
+    if(start) roll_host_init();
+    host_imu.timestamp_us = host_imu.acc_timestamp_us = us;
+    ++host_imu.sequence;
+    host_imu.yaw = row[0];
+    host_imu.roll = row[1];
+    host_imu.pitch = row[2];
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        host_imu.gyro[i] = row[i+6];
+        host_feedback[i].position = row[i+3];
+        host_feedback[i].rx_timestamp_us = us - age;
+        host_feedback[i].age_ms = age / 1000u;
+        host_feedback[i].target_cancelled = (cancelled & (1 << i)) != 0;
+        ++host_feedback[i].sequence;
+    }
+    if(start) return gimbal_control_start(&host_state, &host_config, &host_imu, host_feedback, us) == GIMBAL_CONTROL_OK;
+    GimbalMotorCommand cmd[GIMBAL_AXIS_COUNT];
+    if(gimbal_control_update(&host_state, &host_config, &host_imu, host_feedback, us, cmd) != GIMBAL_CONTROL_OK) return 0;
+    for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
+        out[i] = host_state.axis[i].command;
+        out[3+i] = cmd[i].updated;
+    }
+#ifdef GIMBAL_TILT_LEAD_BENCH
+    out[6] = host_state.tilt_lead[0].motion_s;
+    out[7] = host_state.tilt_lead[1].motion_s;
+#else
+    out[6] = out[7] = 0.0f;
+#endif
+    return 1;
+}
+
 /* 固定测量回放，首帧只还原外环起点，后续不覆盖控制器自己的指令历史 */
 int roll_host_replay(uint32_t now, uint32_t sample_us, uint32_t rx, int start, const float row[7], float out[6]) {
     const unsigned r = GIMBAL_AXIS_ROLL;

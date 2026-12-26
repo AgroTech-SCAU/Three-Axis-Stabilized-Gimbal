@@ -43,6 +43,11 @@ static void yaw_step(Yaw* m, double request, double q, double rate, int ms, int 
 int gimbal_host_run(int mode, int count, const double base[][3], const double servo[2][4], const double plant[4],
                     int delay, int gyro_ms, double out[][13]) {
     GimbalConfig cfg = gimbal_project_config(NULL);
+#ifdef GIMBAL_HOST_FILTER_MS
+    /* 只在主机对照中缩短两轴滤波，其他配置与实测版一致 */
+    cfg.control.axis[GIMBAL_AXIS_ROLL].goal_filter_s = GIMBAL_HOST_FILTER_MS * 0.001f;
+    cfg.control.axis[GIMBAL_AXIS_PITCH].goal_filter_s = GIMBAL_HOST_FILTER_MS * 0.001f;
+#endif
     GimbalControl ctl;
     GimbalMeasurement sample = { .valid = true };
     GimbalMotorFeedback fb[3] = {0};
