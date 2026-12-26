@@ -2,6 +2,8 @@
 
 **RollTracking 抑振版是 EIDE 的默认手动启动版**，PITCH、YAW 控制参数和 PA15 行为与低增益版 `ac491eb` 相同
 
+两轮试验的误差参考、分速度统计、横滚保持偏差和后续候选的取舍见[课设测量与闭环对照](roll-course.md)
+
 ## 默认构建与实测固件
 
 [Debug 和 Release](../.eide/eide.yml) 均在手动配置上启用 `GIMBAL_ROLL_BLEND_BENCH` 和 `GIMBAL_ROLL_TRACKING_BENCH`，不编入 MPC、LQR 或台架位置预设，启动日志含 `roll=RollTracking` 和 `GIMBAL MANUAL BENCH; wait for PA15`
