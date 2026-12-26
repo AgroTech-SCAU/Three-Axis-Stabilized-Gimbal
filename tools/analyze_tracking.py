@@ -1,13 +1,16 @@
 """复算单次底座运动或平台受力记录，分开统计 RAW 相对姿态与控制器锁定误差"""
 
 import argparse
+import csv
 from hashlib import sha256
 import json
 from pathlib import Path
 
 import numpy as np
 
+from analyze_ht import HT_POSITION_RAD
 from analyze_tilt import degrees, delta, read_trace
+from capture_dm_usb2can import classify
 from r26_session import IDS, raw_frames
 
 # 仅对这一份原始记录使用人工标注的动作边界，时标从三轴首次提交算起
@@ -63,7 +66,45 @@ def lock_summary(rows, axis, imu, angles, reference):
                 cancelled=sum(r["previous_cancelled"] for r in rows))
 
 
-def analyze(path, windows=None):
+def roll_wire(rows, path):
+    """分别按各自的末段核对，不用 USB 批量读取时间臆造逐帧对应关系"""
+    tail = [r for r in rows if r["axis"] == 1]
+    tx, rx = [], []
+    stopped = False
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        for r in csv.DictReader(source):
+            key = int(r["extended"]), int(r["id"], 16)
+            if key not in ((1, 0x8008), (1, 0x800)):
+                continue
+            data = bytes.fromhex(r["data"])
+            if len(data) != int(r["dlc"]):
+                raise ValueError("CAN 帧长度不符")
+            _, kind, _, _ = classify(key, data)
+            offset = int(r["offset"])
+            if kind == "tx_target":
+                if stopped:
+                    raise ValueError("CAN 停止后再次提交，须拆分试次")
+                tx.append((offset, int.from_bytes(data[6:8], "little", signed=True)))
+            elif kind == "rx_feedback":
+                rx.append((offset, int.from_bytes(data[2:4], "little", signed=True)))
+            elif kind == "tx_stop" and tx:
+                stopped = True
+    if not stopped or not tail or len(tx) < len(tail):
+        raise ValueError("缺少 ROLL 停止请求或末段记录")
+    last = tx[-len(tail):]
+    feedback = [q for pos, q in rx if last[0][0] <= pos <= last[-1][0]]
+    if not feedback:
+        raise ValueError("末段没有独立 ROLL 反馈")
+    command = [degrees(r["cmd_urad"]) for r in tail]
+    wire = [code for _, code in last]
+    return dict(targets=len(tx), tail_targets=len(last), tail_feedback=len(feedback),
+                tail_accepted=sum(r["accepted"] for r in tail), tail_limited=sum(r["limited"] for r in tail),
+                code_deg=float(np.rad2deg(HT_POSITION_RAD)), command_range_deg=[min(command), max(command)],
+                wire_code_range=[min(wire), max(wire)], feedback_code_range=[min(feedback), max(feedback)],
+                stop_request=stopped)
+
+
+def analyze(path, windows=None, can=None):
     rows, totals, digest, duration, t, imu, motors = load_run(path)
     if windows is None:
         windows = WINDOWS if digest == FIRST else {}
@@ -73,6 +114,8 @@ def analyze(path, windows=None):
         raise ValueError("初始或末段缺少 RAW 样本")
     report = dict(sha256_text=digest, seconds=duration, raw_n=len(t), max_gap_s=float(np.max(np.diff(t))),
                   reference_n=int(initial.sum()), tail_n=int(tail.sum()), axes={})
+    if can is not None:
+        report["roll_wire"] = roll_wire(rows, can)
     for k, (axis, motor_id) in enumerate(IDS.items()):
         angle = np.rad2deg(np.unwrap(imu[:, 17+k]))
         reference = float(angle[initial].mean())
@@ -105,6 +148,7 @@ def analyze(path, windows=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
+    parser.add_argument("--can", type=Path, help="同次 capture_dm_usb2can.py 导出的帧 CSV")
     parser.add_argument("--window", nargs=3, action="append", metavar=("NAME", "START", "END"),
                         help="按接管后秒数分段，同名可重复，历史窗口仅自动用于对应记录")
     parser.add_argument("--report", type=Path, help="另存到新文件，默认打印 JSON")
@@ -113,7 +157,7 @@ def main():
         windows = {}
         for name, lo, hi in args.window or []:
             windows.setdefault(name, []).append((float(lo), float(hi)))
-        text = json.dumps(analyze(args.log, windows or None), ensure_ascii=False, allow_nan=False, indent=2)
+        text = json.dumps(analyze(args.log, windows or None, args.can), ensure_ascii=False, allow_nan=False, indent=2)
         if args.report:
             with args.report.open("x", encoding="utf-8") as out:
                 print(text, file=out)

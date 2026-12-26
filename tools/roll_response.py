@@ -89,7 +89,8 @@ def shift_mode(plant, factor, damping=1.):
     return np.array(channels).T, denominator.real, updated.ravel()
 
 
-def closed_loop(dll, plant, *, step=5., seconds=6., fusion=1., rigid=False, delay=0, base=None, ablation=None):
+def closed_loop(dll, plant, *, step=5., seconds=6., fusion=1., rigid=False, delay=0, base=None, ablation=None,
+                play_codes=0):
     """从静止起步，只把控制器自己的量化命令送入模型，角度单位为度"""
     num, den, _ = plant
     commands = np.zeros(len(num)+delay)
@@ -115,6 +116,10 @@ def closed_loop(dll, plant, *, step=5., seconds=6., fusion=1., rigid=False, dela
         u = np.rad2deg(out[0])
         rows.append((k*PERIOD, measured, q, speed, u, g+b, b))
         wire = np.trunc(u/CODE)*CODE
+        if play_codes:
+            # 假设执行端存在有记忆的间隙，保持原位置直到请求越过边界，默认不注入
+            width = play_codes * CODE
+            wire = min(max(last, wire-width), wire+width)
         commands[1:] = commands[:-1]
         commands[0] = wire-last
         change = commands[delay:]@num - den[1:]@history

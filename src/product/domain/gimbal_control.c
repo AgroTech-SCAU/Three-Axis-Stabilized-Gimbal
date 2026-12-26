@@ -981,6 +981,19 @@ static float gimbal_roll_tracking(GimbalControl* state, const GimbalControlConfi
     float blend = gimbal_roll_vibration(s, c, gimbal_wrap(load - s->detector_mean), dt, tuning->deadband);
     float slow_error = gimbal_wrap(axis->error + base);
     float hold = c->hold_kp * gimbal_roll_deadband(slow_error, tuning->deadband);
+#ifdef GIMBAL_ROLL_SETTLE_BENCH
+    /* 只有载荷和底座都已安静，且关节仍落后于上拍同向指令时，才补偿保持偏差 */
+    if(blend > 0.0f && hold * pending > 0.0f && !motor->target_cancelled && !axis->rate_limited) {
+        float width = tuning->deadband;
+        float energy = fmaxf(s->motion_energy, s->band_energy);
+        float quiet = gimbal_clamp(1.0f - 0.5f * energy / (width * width), 0.0f, 1.0f);
+        float still = gimbal_clamp(1.0f - fmaxf(fabsf(base), fabsf(motion)) / width, 0.0f, 1.0f);
+        /* 只补超过半个死区的部分，不积累，附加量不超过原保持量或一个死区 */
+        float gap = fmaxf(0.0f, fabsf(pending) - 0.5f * width);
+        float trim = fminf(0.875f * gap, fminf(fabsf(hold), width));
+        hold += copysignf(quiet * still * trim, hold);
+    }
+#endif
     correction += blend * (hold - correction);
 
     /* 对关节目标做两拍加权，衰减 100 Hz 提交时逐拍正负交替的分量 */

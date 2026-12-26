@@ -136,7 +136,9 @@ SystemStatus assemble_gimbal(void) {
     if(assemble_delay() != SYSTEM_STATUS_OK || assemble_log() != SYSTEM_STATUS_OK) {
         return SYSTEM_STATUS_ERROR;
     }
-#ifdef GIMBAL_ROLL_TRACKING_BENCH
+#ifdef GIMBAL_ROLL_SETTLE_BENCH
+    log_info("BOOT gimbal-execution-20261201 roll=RollSettle");
+#elif defined(GIMBAL_ROLL_TRACKING_BENCH)
     log_info("BOOT gimbal-execution-20261201 roll=RollTracking");
 #elif defined(GIMBAL_ROLL_BLEND_BENCH)
     log_info("BOOT gimbal-execution-20261201 roll=RollBlend");

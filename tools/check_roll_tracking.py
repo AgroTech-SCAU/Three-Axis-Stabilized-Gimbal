@@ -202,6 +202,31 @@ def refits(controllers, folder):
     return {tag: max(r[tag+"_tail"] for r in rows) for tag in controllers}
 
 
+def hold_sensitivity(before, after, plant, folder):
+    """0 到 4 码仅为假设的执行端间隙，不能把四码跟踪差直接认作回差"""
+    rows = []
+    for angle in (-5, -3, -1, 1, 3, 5):
+        for name, base in (("step", None), ("ramp", motion(angle, 20, False)),
+                           ("burst", burst(angle, 3.4)), ("sine", burst(angle, 1.))):
+            target = angle if base is None else 0.
+            seconds = 6. if base is None else len(base)*PERIOD
+            for gap in range(5):
+                row = dict(play_codes=gap, angle=angle, motion=name)
+                for tag, dll in (("reference", before), ("candidate", after)):
+                    y = closed_loop(dll, plant, step=target, base=base, seconds=seconds, play_codes=gap)["y"]
+                    row[tag+"_error"] = np.abs(y[-200:]-target).max()
+                    row[tag+"_pp"] = np.ptp(y[-100:])
+                rows.append(row)
+    table(folder/"hold.csv", rows)
+    summary = {}
+    for key in ("error", "pp"):
+        diff = np.array([r["candidate_"+key]-r["reference_"+key] for r in rows])
+        summary[key] = dict(n=len(rows), better=int(sum(diff < -1e-6)), worse=int(sum(diff > 1e-6)),
+                            max_increase=float(diff.max()), reference_max=max(r["reference_"+key] for r in rows),
+                            candidate_max=max(r["candidate_"+key] for r in rows))
+    return summary
+
+
 def combined(controllers, folder, seed, count):
     model, _ = fit_servo(block for path in (STEP, STEP.parent/"roll-joint-dev.log")
                          for block in segments(path, request_domain=True))
@@ -283,16 +308,25 @@ def check_regression(scores):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT/"build"/"roll-tracking")
+    parser.add_argument("--settle", action="store_true", help="单独评估横滚静态补偿，需指定独立输出目录")
     args = parser.parse_args()
     # 只切横滚控制器，三轴仿真统一使用 ac491eb 的 YAW MIT 编码 Kp 16、Kd 40
     profiles = {"r26": ("GIMBAL_ROLL_BASELINE",), "ac491eb": (),
                 "tracking": ("GIMBAL_ROLL_BLEND_BENCH", "GIMBAL_ROLL_TRACKING_BENCH")}
+    if args.settle:
+        if args.out.resolve() == (ROOT/"build"/"roll-tracking").resolve():
+            parser.error("请用 --out 指定候选结果目录，保留默认实测版对照")
+        reference = controller(args.out/"reference", "GIMBAL_HOST_YAW_KD_CODE=40", *profiles["tracking"])
+        profiles["tracking"] += ("GIMBAL_ROLL_SETTLE_BENCH",)
     controllers = {tag: controller(args.out/tag, "GIMBAL_HOST_YAW_KD_CODE=40", *flags)
                    for tag, flags in profiles.items()}
     recorded = replay_axes(controllers)
     check_history(controllers["tracking"])
     plant = identify()
     scores = {name: tracking(dll, plant, args.out/name) for name, dll in controllers.items()}
+    scores["profile"] = "RollSettle" if args.settle else "RollTracking"
+    if args.settle:
+        scores["hold"] = hold_sensitivity(reference, controllers["tracking"], plant, args.out)
     scores["recorded"] = recorded
     scores["moves"] = compare_moves(args.out)
     scores["restart"] = restart(controllers["tracking"], plant, args.out)

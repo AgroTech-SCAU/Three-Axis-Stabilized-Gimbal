@@ -46,6 +46,9 @@
 #endif
 
 /* 手动版只减小横滚姿态误差修正量，历史基线与独立对照保持原增益 */
+#if defined(GIMBAL_ROLL_SETTLE_BENCH) && !defined(GIMBAL_ROLL_TRACKING_BENCH)
+#error "RollSettle requires RollTracking"
+#endif
 #if defined(GIMBAL_ROLL_TRACKING_BENCH)
 #if !defined(GIMBAL_ROLL_BLEND_BENCH) || defined(GIMBAL_ROLL_BASELINE) || defined(GIMBAL_ROLL_IDENTIFY)
 #error "RollTracking requires the standalone RollBlend profile"
