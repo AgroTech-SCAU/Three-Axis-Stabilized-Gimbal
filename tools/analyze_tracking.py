@@ -29,7 +29,7 @@ def load_run(path):
     if not totals or not all(t["attempts"] for t in totals.values()) or text.count("RUN started") != 1:
         raise ValueError("需要一次完整接管与三轴统计")
     body, end, after = text.split("RUN started")[1].partition("[INFO] TARGET manual")
-    if not end or "TRACE end" not in after or "state=MANUAL " not in after:
+    if not end or "TRACE end" not in after or "state=MANUAL " not in after.partition("TRACE end")[2]:
         raise ValueError("缺少退出请求、完整导出或手动状态")
     # 用有符号时差处理 MCU 微秒计数回绕
     anchor = totals["YAW"]["first_us"]
@@ -41,9 +41,9 @@ def load_run(path):
     imu, motors = zip(*frames)
     imu = np.array(imu)
     t = np.array([delta(int(now), start) for now in imu[:, 0]]) * 1e-6
-    if np.any(np.diff(t) <= 0) or duration <= 3:
+    if np.any(np.diff(t) <= 0) or duration <= 3 or np.any(np.diff(np.unwrap(imu[:, 1], period=2**32)) <= 0):
         raise ValueError("时标倒退或接管时间不足")
-    return rows, totals, sha256(text.encode()).hexdigest(), duration, t, imu, motors
+    return rows, totals, sha256(text.encode()).hexdigest(), start, duration, t, imu, motors
 
 
 def lock_summary(rows, axis, imu, angles, reference):
@@ -66,42 +66,64 @@ def lock_summary(rows, axis, imu, angles, reference):
                 cancelled=sum(r["previous_cancelled"] for r in rows))
 
 
-def roll_wire(rows, path):
+def roll_wire(rows, path, first_us_offset, t, motors):
     """分别按各自的末段核对，不用 USB 批量读取时间臆造逐帧对应关系"""
     tail = [r for r in rows if r["axis"] == 1]
     tx, rx = [], []
-    stopped = False
+    commands, stops = {}, {}
+    yaw_disabled = False
+    last_offset = last_us = -1
     with path.open(encoding="utf-8-sig", newline="") as source:
         for r in csv.DictReader(source):
+            offset, stamp = int(r["offset"]), int(r["host_read_us"])
+            if offset <= last_offset or stamp < last_us:
+                raise ValueError("CAN 记录倒序或重复")
+            last_offset, last_us = offset, stamp
             key = int(r["extended"]), int(r["id"], 16)
-            if key not in ((1, 0x8008), (1, 0x800)):
-                continue
             data = bytes.fromhex(r["data"])
             if len(data) != int(r["dlc"]):
                 raise ValueError("CAN 帧长度不符")
-            _, kind, _, _ = classify(key, data)
-            offset = int(r["offset"])
+            axis, kind, _, status = classify(key, data)
+            if kind in ("tx_target", "tx_mit", "tx_enable"):
+                if axis in stops:
+                    raise ValueError("CAN 停止后再次接管，须拆分试次")
+                commands[axis] = offset
+            if kind in ("tx_stop", "tx_disable") and axis in commands:
+                stops[axis] = offset
+            if axis == "YAW" and kind == "rx_feedback":
+                yaw_disabled = axis in stops and status == 0
+            if axis != "ROLL":
+                continue
             if kind == "tx_target":
-                if stopped:
-                    raise ValueError("CAN 停止后再次提交，须拆分试次")
-                tx.append((offset, int.from_bytes(data[6:8], "little", signed=True)))
+                tx.append((offset, int.from_bytes(data[6:8], "little", signed=True), stamp))
             elif kind == "rx_feedback":
-                rx.append((offset, int.from_bytes(data[2:4], "little", signed=True)))
-            elif kind == "tx_stop" and tx:
-                stopped = True
-    if not stopped or not tail or len(tx) < len(tail):
+                rx.append((offset, int.from_bytes(data[2:4], "little", signed=True), stamp))
+    if not tail or len(tx) < len(tail) or stops.get("ROLL", -1) <= tx[-1][0]:
         raise ValueError("缺少 ROLL 停止请求或末段记录")
     last = tx[-len(tail):]
-    feedback = [q for pos, q in rx if last[0][0] <= pos <= last[-1][0]]
-    if not feedback:
+    feedback = [q for pos, q, _ in rx if last[0][0] <= pos <= last[-1][0]]
+    if not feedback or len(rx) < 2:
         raise ValueError("末段没有独立 ROLL 反馈")
     command = [degrees(r["cmd_urad"]) for r in tail]
-    wire = [code for _, code in last]
+    wire = [code for _, code, _ in last]
+    # 以首个横滚请求为粗对齐点，独立报告相邻反馈是否吻合，不据此测量总线时延
+    rx_s = (np.array([r[2] for r in rx])-tx[0][2]+first_us_offset)*1e-6
+    at = t - np.array([m[IDS["ROLL"]][4] for m in motors])*.001
+    idx = np.searchsorted(rx_s, at).clip(1, len(rx)-1)
+    idx -= abs(at-rx_s[idx-1]) < abs(at-rx_s[idx])
+    measured = np.rint([m[IDS["ROLL"]][8]/HT_POSITION_RAD for m in motors])
+    inside = (rx_s[0] <= at) & (at <= rx_s[-1])
+    matched = inside & (np.array([rx[i][1] for i in idx]) == measured)
+    if not matched.any():
+        raise ValueError("没有匹配的横滚反馈，核对主控与 CAN 试次")
+    release = {axis: axis in stops for axis in IDS}
+    release["yaw_disabled_feedback"] = release["YAW"] and yaw_disabled
     return dict(targets=len(tx), tail_targets=len(last), tail_feedback=len(feedback),
                 tail_accepted=sum(r["accepted"] for r in tail), tail_limited=sum(r["limited"] for r in tail),
                 code_deg=float(np.rad2deg(HT_POSITION_RAD)), command_range_deg=[min(command), max(command)],
                 wire_code_range=[min(wire), max(wire)], feedback_code_range=[min(feedback), max(feedback)],
-                stop_request=stopped)
+                raw_matched=int(matched.sum()), raw_count=len(t), max_nearest_ms=float(1000*max(abs(at-rx_s[idx]))),
+                release=release)
 
 
 def speed_model(data, masks, error, motor, tau_ms):
@@ -129,7 +151,7 @@ def speed_model(data, masks, error, motor, tau_ms):
 
 
 def analyze(path, windows=None, can=None, tau_ms=None):
-    rows, totals, digest, duration, t, imu, motors = load_run(path)
+    rows, totals, digest, start, duration, t, imu, motors = load_run(path)
     if windows is None:
         windows = WINDOWS if digest == FIRST else {}
     initial = (t >= 1) & (t < 3)
@@ -139,7 +161,7 @@ def analyze(path, windows=None, can=None, tau_ms=None):
     report = dict(sha256_text=digest, seconds=duration, raw_n=len(t), max_gap_s=float(np.max(np.diff(t))),
                   reference_n=int(initial.sum()), tail_n=int(tail.sum()), axes={})
     if can is not None:
-        report["roll_wire"] = roll_wire(rows, can)
+        report["roll_wire"] = roll_wire(rows, can, delta(totals["ROLL"]["first_us"], start), t, motors)
     masks = {}
     for name, ranges in windows.items():
         if name == "TAIL" or not ranges or any(not 0 <= lo < hi <= duration for lo, hi in ranges):
@@ -197,7 +219,7 @@ def main():
                 print(text, file=out)
         else:
             print(text)
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, KeyError) as error:
         parser.error(str(error))
 
 

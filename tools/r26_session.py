@@ -64,14 +64,16 @@ def raw_frames(body):
         lines = [x for x in frame.splitlines() if re.match(r"^(imu|motor),\d+,", x)]
         if not lines:
             continue
+        if [line.partition(",")[0] for line in lines] != ["imu", "motor", "motor", "motor"]:
+            raise ValueError("每帧需要一条 IMU 和三条电机反馈")
         imu, *motors = [list(map(float, x.split(",")[1:])) for x in lines]
-        motor = {int(v[1]): v for v in motors}
-        if (len(imu) != 23 or imu[4:6] != [1, 1] or len(motors) != 3 or motor.keys() != set(IDS.values())
+        if (len(imu) != 23 or imu[4:6] != [1, 1]
                 or any(len(v) != 10 or v[0] != imu[0] or v[2] != 1 for v in motors)
+                or {v[1] for v in motors} != set(IDS.values())
                 or not np.isfinite(imu + sum(motors, [])).all()):
             raise ValueError("IMU 或三轴反馈不完整")
         count += 1
-        yield imu, motor
+        yield imu, {int(v[1]): v for v in motors}
     if count != body.count(" RAW t="):
         raise ValueError("运行样本缺失")
 
