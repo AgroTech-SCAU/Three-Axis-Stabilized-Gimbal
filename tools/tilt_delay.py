@@ -103,9 +103,14 @@ def analyze(path, can):
     ti = np.array([delta(int(stamp), start) for stamp in imu[:, 1]])*1e-6
     angles = imu[:, [19, 18, 17]]
     target = Rotation.from_euler("ZYX", angles[(1 <= t) & (t < 3)].mean(axis=0))
-    joint = np.column_stack([np.interp(ti, *rx[key].T) for key in ("YAW", "ROLL", "PITCH")])
-    base = Rotation.from_euler("ZYX", angles)*Rotation.from_euler("ZXY", joint, degrees=True).inv()
-    ideal = (base.inv()*target).as_euler("ZXY", degrees=True)[:, 1:]
+
+    def compensate(shift):
+        joint = np.column_stack([np.interp(ti-shift, *rx[key].T) for key in ("YAW", "ROLL", "PITCH")])
+        base = Rotation.from_euler("ZYX", angles)*Rotation.from_euler("ZXY", joint, degrees=True).inv()
+        return (base.inv()*target).as_euler("ZXY", degrees=True)[:, 1:]
+
+    ideal = compensate(0.)
+    offsets = {s: compensate(s) for s in (-.003, .003)}
     results = {}
     for i, key in enumerate(AXES[:2]):
         feedback, command = rx[key], tx[key]
@@ -125,6 +130,16 @@ def analyze(path, can):
         # 从量化命令近似逆推目标，不能当作板上未记录的原始值
         raw = command.copy()
         raw[1:, 1] += FILTER_MS[i]/10*np.diff(command[:, 1])
+        upstream = raw.copy()
+        if key == "ROLL":
+            # RollTracking 在目标低通前按当前 64% 和上一拍 36% 加权，逆推只用于解释
+            upstream[:, 1] = raw[0, 1] + lfilter([1/.64], [1., .36/.64], raw[:, 1]-raw[0, 1])
+            stage = "before_two_tap"
+        else:
+            # 俯仰近零姿态时对角 Jacobian 近 1，按修正方向补回死区，未剥离速率项与量化误差
+            q = feedback[np.searchsorted(feedback[:, 0], command[:, 0], side="right")-1, 1]
+            upstream[:, 1] += .2*np.sign(raw[:, 1]-q)
+            stage = "approx_without_deadband"
         for phase in (key, "MIX"):
             mask = segment(t, phase)
             tm, ref = ti[mask], ideal[mask, i]
@@ -133,6 +148,12 @@ def analyze(path, can):
             result[phase] = dict(n=len(tm), total=lag(tm, ref, feedback), control=lag(tm, ref, command),
                                  before_filter=lag(tm, ref, raw), actuator=lag(tm, u, feedback),
                                  halves_ms=[lag(tm[j], ref[j], feedback)["ms"] for j in parts])
+            result[phase][stage] = lag(tm, ref, upstream)
+            # 移动整个 CAN 时轴，重算理想关节角，不能只移动待比较的编码器曲线
+            result[phase]["can_shift_ms"] = {
+                str(round(s*1000)): lag(tm, shifted[mask, i], feedback+[s, 0.])["ms"]
+                for s, shifted in offsets.items()
+            }
         results[key] = result
     return results, ti, ideal
 
@@ -150,7 +171,8 @@ def main():
     for axis, data in result.items():
         for phase in (axis, "MIX"):
             v = data[phase]
-            print(axis, phase, {k: v[k]["ms"] for k in ("total", "control", "before_filter", "actuator")})
+            print(axis, phase, {k: fit["ms"] for k, fit in v.items() if isinstance(fit, dict) and "ms" in fit},
+                  v["can_shift_ms"])
         print(data["model"])
 
 
