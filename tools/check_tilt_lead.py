@@ -86,7 +86,31 @@ def reconstructed(versions, evidence, folder):
     table(folder/"reconstructed.csv", rows)
     np.savetxt(folder/"signals.csv", np.column_stack(list(signals.values()))[::10], delimiter=",",
                header=",".join(signals), comments="", fmt="%.7f")
-    return [r for r in rows if not r["extra_ms"] and not r["gyro_ms"]]
+    return [r for r in rows if not r["extra_ms"] and not r["gyro_ms"]], servo
+
+
+def stop_phase(versions, servo, folder):
+    """分别在速度峰值、行程端点和中间相位停住，停后 3 秒统计反向峰值"""
+    summary = {}
+    for idx, key in enumerate(TILT, 1):
+        rows = []
+        for amp, hz, phase, delay in itertools.product((5., 12.), (.5, 1., 1.5, 2.), range(8), (0, 1)):
+            stop = 6000
+            time = np.minimum(np.arange(stop+3001), stop)*.001
+            ramp = np.minimum(time*2, 1.)
+            base = np.zeros((len(time), 3))
+            base[:, idx] = np.deg2rad(amp)*np.sin(2*np.pi*hz*time + phase*np.pi/4)*ramp**3*(10-15*ramp+6*ramp*ramp)
+            row = dict(amp=amp, hz=hz, phase_deg=45*phase, delay_ms=10*delay)
+            for tag in ("stock", "lead"):
+                score, out = evaluate(bind(versions[tag]), 0, base, 1000, stop, servo, np.array(PLANTS["nominal"]), delay, 0)
+                require(score["status"] == 0, f"{key} 相位急停仿真退出")
+                for metric in ("rms", "post", "reverse", "tail"):
+                    row[tag+"_"+metric] = score[key.lower()+"_"+metric]
+                row[tag+"_stop"] = out[stop, idx]
+            rows.append(row)
+        summary[key] = paired(rows, ("rms", "post", "reverse", "tail"))
+        table(folder/("stop_"+key+".csv"), rows)
+    return summary
 
 
 def resonance(versions, folder):
@@ -146,7 +170,7 @@ def combined(versions, folder):
                          for block in segments(path, request_domain=True))
     keys = ("rms", "reverse", "post", "tail", "late_pp")
     summary = {}
-    for name, seeds in (("original", SEEDS), ("additional", ((813750, 96),))):
+    for name, seeds in (("original", SEEDS), ("additional", ((813750, 96),)), ("holdout", ((583042, 128),))):
         rows = []
         for seed, count in seeds:
             for case, inputs in disturbances(model, count, seed):
@@ -182,7 +206,8 @@ def main():
     report = dict(yaw_equal_frames=history(versions))
     if args.evidence:
         simple = controller(args.out/"short", *PROFILE, "GIMBAL_HOST_FILTER_MS=2")
-        report["reconstruction"] = reconstructed(dict(versions, short=simple), args.evidence, args.out)
+        report["reconstruction"], servo = reconstructed(dict(versions, short=simple), args.evidence, args.out)
+        report["phase_stops"] = stop_phase(versions, servo, args.out)
     report["resonance"] = resonance(versions, args.out)
     if not args.quick:
         report["combined"] = combined(versions, args.out)
