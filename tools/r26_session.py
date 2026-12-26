@@ -38,16 +38,7 @@ def read_run(text, origin):
             "COMPARE next=R26 last=R26" in after and "state=MANUAL " in after.split("TRACE end")[1]):
         raise ValueError("缺少 R26 和退出回执")
     data = []
-    for frame in body.split("================ END FRAME"):
-        lines = [x for x in frame.splitlines() if re.match(r"^(imu|motor),\d+,", x)]
-        if not lines:
-            continue
-        imu, *motors = [list(map(float, x.split(",")[1:])) for x in lines]
-        motor = {int(v[1]): v for v in motors}
-        if (len(imu) != 23 or imu[4:6] != [1, 1] or len(motors) != 3 or motor.keys() != set(IDS.values())
-                or any(len(v) != 10 or v[0] != imu[0] or v[2] != 1 for v in motors)
-                or not np.isfinite(imu + sum(motors, [])).all()):
-            raise ValueError("IMU 或三轴反馈不完整")
+    for imu, motor in raw_frames(body):
         time_s = delta(int(imu[0]), origin) / 1e6
         entry = dict(time_s=time_s, now_us=int(imu[0]), gyro_us=int(imu[1]), imu_seq=int(imu[3]),
                      segment=next(name for a, b, name in PERIODS if a <= time_s < b))
@@ -61,9 +52,28 @@ def read_run(text, origin):
             entry[axis+"_cmd_deg"] = np.rad2deg(m[7])
             entry[axis+"_age_ms"] = int(m[4])
         data.append(entry)
-    if len(data) != body.count(" RAW t=") or len(data) != 790:
+    if len(data) != 790:
         raise ValueError("运行样本缺失")
     return data
+
+
+def raw_frames(body):
+    """按同一采集时标配对 IMU 和三台电机，各次试验单独确定时间窗"""
+    count = 0
+    for frame in body.split("================ END FRAME"):
+        lines = [x for x in frame.splitlines() if re.match(r"^(imu|motor),\d+,", x)]
+        if not lines:
+            continue
+        imu, *motors = [list(map(float, x.split(",")[1:])) for x in lines]
+        motor = {int(v[1]): v for v in motors}
+        if (len(imu) != 23 or imu[4:6] != [1, 1] or len(motors) != 3 or motor.keys() != set(IDS.values())
+                or any(len(v) != 10 or v[0] != imu[0] or v[2] != 1 for v in motors)
+                or not np.isfinite(imu + sum(motors, [])).all()):
+            raise ValueError("IMU 或三轴反馈不完整")
+        count += 1
+        yield imu, motor
+    if count != body.count(" RAW t="):
+        raise ValueError("运行样本缺失")
 
 
 def column(rows, name):
