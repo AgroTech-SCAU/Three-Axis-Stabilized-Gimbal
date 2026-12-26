@@ -4,6 +4,8 @@
 
 两轮试验的误差参考、分速度统计、横滚保持偏差和后续候选的取舍见[课设测量与闭环对照](roll-course.md)
 
+第一轮记录的滞后分解、双轴前馈和急停反例见 [TiltLead 离线对照](tilt-lead.md)
+
 ## 默认构建与实测固件
 
 [Debug 和 Release](../.eide/eide.yml) 均在手动配置上启用 `GIMBAL_ROLL_BLEND_BENCH` 和 `GIMBAL_ROLL_TRACKING_BENCH`，不编入 MPC、LQR 或台架位置预设，启动日志含 `roll=RollTracking` 和 `GIMBAL MANUAL BENCH; wait for PA15`
