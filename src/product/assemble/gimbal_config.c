@@ -220,6 +220,10 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .max_speed = HT_CONTROL_SPEED,
                     .command_speed = HT_CONTROL_SPEED,
                     .goal_filter_s = HT_ROLL_GOAL_FILTER_S,
+#ifdef GIMBAL_TILT_LEAD_BENCH
+                    .lead_s = 0.017f,
+                    .lead_rate = 0.75f,
+#endif
                     .period_us = 10000u,
                     .feedback_jitter_us = GIMBAL_HT_FEEDBACK_PERIOD_MS == 10u ? 1000u : 0u,
                     .max_step_us = 30000u,
@@ -243,6 +247,10 @@ GimbalConfig gimbal_project_config(const GimbalPortOps* ops) {
                     .max_speed = HT_CONTROL_SPEED,
                     .command_speed = HT_CONTROL_SPEED,
                     .goal_filter_s = 0.020f,
+#ifdef GIMBAL_TILT_LEAD_BENCH
+                    .lead_s = 0.026f,
+                    .lead_rate = 1.8f,
+#endif
                     .period_us = 10000u,
                     .feedback_jitter_us = GIMBAL_HT_FEEDBACK_PERIOD_MS == 10u ? 1000u : 0u,
                     .max_step_us = 30000u,

@@ -10,6 +10,10 @@ static GimbalControlStatus gimbal_validate(const GimbalControlConfig* config, co
                                           const GimbalMotorFeedback motor[GIMBAL_AXIS_COUNT], uint32_t now_us, GimbalKinematics* model);
 static float gimbal_clamp(float value, float lower, float upper);
 static float gimbal_wrap(float angle);
+#ifdef GIMBAL_TILT_LEAD_BENCH
+static float gimbal_tilt_lead(const GimbalControl* state, const GimbalControlConfig* config, GimbalAxis i,
+                              const GimbalMotorFeedback* motor, float load, float dt, float alpha, GimbalTiltLead* next);
+#endif
 #ifdef GIMBAL_ROLL_IDENTIFY
 static float gimbal_identify_goal(RollIdentification* id, uint32_t now_us);
 #endif
@@ -223,6 +227,18 @@ GimbalControlStatus gimbal_control_update(GimbalControl* state, const GimbalCont
         }
 #endif
         axis->filtered_goal += alpha * (goal - axis->filtered_goal);
+#ifdef GIMBAL_TILT_LEAD_BENCH
+        if(i == GIMBAL_AXIS_ROLL || i == GIMBAL_AXIS_PITCH) {
+            GimbalTiltLead next = {0};
+            if(elapsed >= 8500u && elapsed <= 11500u && now_us - motor[i].rx_timestamp_us <= 2000u &&
+               now_us - measurement->timestamp_us <= 2000u && !motor[i].target_cancelled &&
+               motor[i].sequence - axis->feedback_sequence == 1u) {
+                float extra = gimbal_tilt_lead(state, config, i, &motor[i], angle[i], filter_dt, alpha, &next);
+                axis->filtered_goal = gimbal_clamp(axis->filtered_goal + extra, lower, upper);
+            }
+            state->tilt_lead[i - GIMBAL_AXIS_ROLL] = next;
+        }
+#endif
 #ifdef GIMBAL_ROLL_IDENTIFY
         if(i == GIMBAL_AXIS_ROLL) axis->filtered_goal = gimbal_identify_goal(&state->identify, now_us);
 #endif
@@ -825,6 +841,14 @@ static bool gimbal_config_valid(const GimbalControlConfig* config) {
 #endif
     for(unsigned i = 0; i < GIMBAL_AXIS_COUNT; ++i) {
         const GimbalAxisConfig* axis = &config->axis[i];
+#ifdef GIMBAL_TILT_LEAD_BENCH
+        if(i != GIMBAL_AXIS_YAW && (config->coupled_tilt || axis->direction != 1.0f || axis->ratio != 1.0f ||
+           axis->deadband <= 0.0f || axis->period_us != 10000u ||
+           !isfinite(axis->lead_s) || axis->lead_s < 0.0f || axis->lead_s > 0.030f ||
+           !isfinite(axis->lead_rate) || axis->lead_rate < 0.0f || axis->lead_rate > axis->max_speed)) {
+            return false;
+        }
+#endif
         if((axis->direction != 1.0f && axis->direction != -1.0f) || !isfinite(axis->ratio) || axis->ratio <= 0.0f ||
            !isfinite(axis->zero) || !isfinite(axis->min_angle) || !isfinite(axis->max_angle) || axis->min_angle >= axis->max_angle ||
            !isfinite(axis->protocol_limit) || axis->protocol_limit <= 0.0f || !isfinite(axis->kp) || axis->kp < 0.0f ||
@@ -901,6 +925,48 @@ static float gimbal_error_correction(const GimbalAxisConfig* config, float error
     float magnitude = config->error_reference * powf(fabsf(e) / config->error_reference, config->error_power);
     return config->kp * copysignf(magnitude, e) - config->kd * rate;
 }
+
+#ifdef GIMBAL_TILT_LEAD_BENCH
+/* 仅用于正向、单位速比的两轴，小角度下关节增量减载荷增量近似抵消底座运动所需的增量 */
+static float gimbal_tilt_lead(const GimbalControl* state, const GimbalControlConfig* config, GimbalAxis i,
+                              const GimbalMotorFeedback* motor, float load, float dt, float alpha, GimbalTiltLead* next) {
+    const GimbalAxisConfig* tuning = &config->axis[i];
+    const GimbalAxisState* axis = &state->axis[i];
+    const GimbalAxisState* roll = &state->axis[GIMBAL_AXIS_ROLL];
+    const GimbalTiltLead* old = &state->tilt_lead[i - GIMBAL_AXIS_ROLL];
+    *next = (GimbalTiltLead){ .position = motor->position, .load = load, .target = axis->target, .valid = true };
+    if(!old->valid || old->target != axis->target) return 0.0f;
+
+    float joint = motor->position - old->position;
+    float motion = gimbal_wrap(load - old->load);
+    /* 载荷偏差超过 5° 或变化快于 32°/s 时重新观察，横滚失稳时俯仰也不加速 */
+    const float error_limit = 0.08726646f;
+    const float rate_limit = 0.55850536f;
+    if(fabsf(axis->error) > error_limit || fabsf(roll->error) > error_limit ||
+       fabsf(motion) > rate_limit * dt || fabsf(roll->rate) > rate_limit) return 0.0f;
+
+    float velocity = (joint - motion) / dt;
+    next->velocity = velocity;
+    /* 关节位移占优且每 10 ms 超过约两个编码器码才累计，避免把停后的载荷摆动计作底座运动 */
+    bool following = fabsf(velocity) > 0.1257f && fabsf(joint) > fabsf(motion);
+    float credit = following ? dt : -0.25f * dt;
+    next->motion_s = gimbal_clamp(old->motion_s + credit, 0.0f, 0.85f);
+    if(next->motion_s <= 0.75f || velocity * old->velocity <= 0.0f || velocity * axis->error <= 0.0f) return 0.0f;
+    /* 最早 750 ms 后进入，100 ms 渐增，接近死区时连续撤回 */
+    float weight = (next->motion_s - 0.75f) * 10.0f;
+    weight *= gimbal_clamp(fabsf(axis->error) / tuning->deadband - 1.0f, 0.0f, 1.0f);
+    if(i == GIMBAL_AXIS_ROLL) {
+        if(velocity * joint <= 0.0f) return 0.0f;
+        weight *= 1.0f - fminf(1.0f, state->tracking.weight * config->tracking.blend_gain);
+    }
+    /* 取同向两拍中较慢的一拍，补偿不越过当前几何目标，后续仍执行原始位置和速度限制 */
+    float gap = motor->position + axis->error - axis->filtered_goal;
+    if(gap * velocity <= 0.0f) return 0.0f;
+    float speed = fminf(fabsf(velocity), fabsf(old->velocity));
+    float advance = weight * alpha * tuning->lead_s * speed;
+    return copysignf(fminf(advance, fminf(fabsf(gap), tuning->lead_rate * dt)), velocity);
+}
+#endif
 
 #ifdef GIMBAL_ROLL_TRACKING_BENCH
 static float gimbal_roll_deadband(float error, float width) {

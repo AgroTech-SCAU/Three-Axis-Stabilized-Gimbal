@@ -9,6 +9,10 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#if defined(GIMBAL_TILT_LEAD_BENCH) && (!defined(GIMBAL_ROLL_TRACKING_BENCH) || !defined(GIMBAL_MANUAL_BENCH) || \
+    defined(GIMBAL_ROLL_SETTLE_BENCH) || GIMBAL_HT_FEEDBACK_PERIOD_MS != 10u)
+#error "TiltLead requires manual 10 ms RollTracking without RollSettle"
+#endif
 #ifdef GIMBAL_MPC_SOLVER
 #include "roll_mpc.h"
 #endif
@@ -82,6 +86,10 @@ typedef struct {
     float max_speed;
     float command_speed;
     float goal_filter_s;
+#ifdef GIMBAL_TILT_LEAD_BENCH
+    float lead_s;    /**< 底座运动补偿时间 s，补偿量按原目标滤波系数衰减 */
+    float lead_rate; /**< 滤波后每秒允许额外推进的上限 rad/s */
+#endif
     uint32_t period_us;
     uint32_t feedback_jitter_us; /**< 由新反馈定相时允许的提前量，重试仍等满周期，0 表示固定最小间隔 */
     uint32_t max_step_us;       /**< 滤波和位置增量的最大计算间隔，单位 us */
@@ -111,6 +119,15 @@ typedef struct {
     float weight, base_weight;
     float previous_goal;                    /**< 上一拍滤波前关节目标 rad */
 } GimbalRollTracking;
+#endif
+
+#ifdef GIMBAL_TILT_LEAD_BENCH
+typedef struct {
+    float position, load, target; /**< 上次新反馈时的关节角、载荷角和锁定角 rad */
+    float velocity;              /**< 保持锁定角需要的近似关节速度 rad/s */
+    float motion_s;              /**< 满足跟随条件的累计时间，停止时衰减 */
+    bool valid;
+} GimbalTiltLead;
 #endif
 
 typedef struct {
@@ -195,6 +212,9 @@ typedef struct {
     GimbalKinematics kinematics;
 #ifdef GIMBAL_ROLL_TRACKING_BENCH
     GimbalRollTracking tracking;
+#endif
+#ifdef GIMBAL_TILT_LEAD_BENCH
+    GimbalTiltLead tilt_lead[2]; /**< 按 ROLL、PITCH 分开保存，不共用历史 */
 #endif
 #ifdef GIMBAL_ROLL_BLEND_BENCH
     float roll_estimate;    /**< 仅用于横滚位置反馈的短时姿态，单位 rad */
