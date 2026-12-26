@@ -104,7 +104,31 @@ def roll_wire(rows, path):
                 stop_request=stopped)
 
 
-def analyze(path, windows=None, can=None):
+def speed_model(data, masks, error, motor, tau_ms):
+    """用高擎反馈速度拟合等效延迟，只在侧倾段辨识，其他段固定系数"""
+    velocity = np.rad2deg(motor[:, 6])
+    valid = motor[:, 3] == 1
+    if tau_ms is None:
+        if "ROLL" not in masks:
+            return
+        train = masks["ROLL"] & valid
+        power = velocity[train] @ velocity[train]
+        if not power:
+            return
+        tau_ms = -1000 * (error[train] @ velocity[train]) / power
+        source = "ROLL"
+    else:
+        source = "external"
+    windows = {}
+    for name, mask in masks.items():
+        sel = mask & valid
+        if sel.any():
+            windows[name] = dict(n=int(sel.sum()), invalid=int((mask & ~valid).sum()), rms_deg=rms(error[sel]),
+                                 residual_rms_deg=rms(error[sel] + tau_ms*.001*velocity[sel]))
+    data["speed_model"] = dict(fit=source, tau_ms=float(tau_ms), windows=windows)
+
+
+def analyze(path, windows=None, can=None, tau_ms=None):
     rows, totals, digest, duration, t, imu, motors = load_run(path)
     if windows is None:
         windows = WINDOWS if digest == FIRST else {}
@@ -116,6 +140,14 @@ def analyze(path, windows=None, can=None):
                   reference_n=int(initial.sum()), tail_n=int(tail.sum()), axes={})
     if can is not None:
         report["roll_wire"] = roll_wire(rows, can)
+    masks = {}
+    for name, ranges in windows.items():
+        if name == "TAIL" or not ranges or any(not 0 <= lo < hi <= duration for lo, hi in ranges):
+            raise ValueError(f"无效动作段 {name}")
+        mask = np.logical_or.reduce([(t >= lo) & (t < hi) for lo, hi in ranges])
+        if not (mask[1:] & mask[:-1]).any():
+            raise ValueError(f"缺少连续样本 {name}")
+        masks[name] = mask
     for k, (axis, motor_id) in enumerate(IDS.items()):
         angle = np.rad2deg(np.unwrap(imu[:, 17+k]))
         reference = float(angle[initial].mean())
@@ -131,15 +163,15 @@ def analyze(path, windows=None, can=None):
             retained = [r for r in rows if r["axis"] == k+1]
             if retained:
                 result["control"] = lock_summary(retained, axis, imu, angle, reference)
-        for name, ranges in windows.items():
-            mask = np.logical_or.reduce([(t >= lo) & (t < hi) for lo, hi in ranges])
+        if axis == "ROLL":
+            speed_model(result, {**masks, "TAIL": tail}, error, motor, tau_ms)
+        for name, mask in masks.items():
             adjacent = mask[1:] & mask[:-1]
-            if not adjacent.any() or any(not 0 <= lo < hi <= duration for lo, hi in ranges):
-                raise ValueError(f"动作段超出记录或缺少连续样本 {name}")
             speed = (np.diff(joint)/np.diff(qt))[adjacent]
             peak = np.flatnonzero(mask)[np.argmax(abs(error[mask]))]
-            result["motion"][name] = dict(ranges_s=ranges, n=int(mask.sum()), rms_deg=rms(error[mask]),
+            result["motion"][name] = dict(ranges_s=windows[name], n=int(mask.sum()), rms_deg=rms(error[mask]),
                                           peak_deg=float(abs(error[peak])), peak_s=float(t[peak]),
+                                          peak_joint_dps=float(np.gradient(joint, qt)[peak]),
                                           joint_rms_dps=rms(speed))
         report["axes"][axis] = result
     return report
@@ -149,6 +181,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--can", type=Path, help="同次 capture_dm_usb2can.py 导出的帧 CSV")
+    parser.add_argument("--tau-ms", type=float, help="固定侧倾拟合系数，跨试次验证时不重新拟合")
     parser.add_argument("--window", nargs=3, action="append", metavar=("NAME", "START", "END"),
                         help="按接管后秒数分段，同名可重复，历史窗口仅自动用于对应记录")
     parser.add_argument("--report", type=Path, help="另存到新文件，默认打印 JSON")
@@ -157,7 +190,8 @@ def main():
         windows = {}
         for name, lo, hi in args.window or []:
             windows.setdefault(name, []).append((float(lo), float(hi)))
-        text = json.dumps(analyze(args.log, windows or None, args.can), ensure_ascii=False, allow_nan=False, indent=2)
+        result = analyze(args.log, windows or None, args.can, args.tau_ms)
+        text = json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2)
         if args.report:
             with args.report.open("x", encoding="utf-8") as out:
                 print(text, file=out)
